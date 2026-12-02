@@ -34,7 +34,7 @@ Or find **Bot metrics** in Settings → Plugins (community marketplace). It asks
 
 - **What to track**: defaults to your Orca bots (`~/.orca/bots/*`); with no bots, every workspace. Check any workspace you want.
 - **Agents and prices**: uncheck an agent to leave it out; set USD per 1M tokens for agents without an exact cost.
-- **Runs with nothing to do**: a regex matched against the start of a Claude Code session's final reply. The default catches `nada`, `nenhum`, `nothing`, `no `, `none`. Change it to fit how your bot answers when there is no work.
+- **Runs with nothing to do**: a regex matched against the start of a Claude Code session's final reply. The default catches `nothing`, `no ` and `none`, plus the Portuguese `nada` and `nenhum`. Change it to fit how your bot answers when there is no work.
 
 Orca lists at most 200 sessions per workspace, so the plugin keeps every session it has seen in its own storage. Open the panel at least every couple of weeks so busy bots do not lose history.
 
@@ -50,7 +50,7 @@ Costs work out of the box. Decisions and rejection reasons need one line per dec
 |---|---|
 | `at` | ISO 8601 date |
 | `card` | the item decided: task, PR, ticket |
-| `decision` | your own words: `approved`, `rejected`, `bug`, `not-a-bug`, ... `rejected` (also `reprovada`) feeds the rejections table |
+| `decision` | your own words: `approved`, `rejected`, `bug`, `not-a-bug`, ... `rejected` (or the Portuguese `reprovada`) feeds the rejections table |
 | `category` | short tag to group reasons: `ci`, `security`, `tests`, ... |
 | `reason` | one line |
 
