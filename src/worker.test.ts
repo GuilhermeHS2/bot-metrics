@@ -1,0 +1,88 @@
+// Parsing and aggregation over synthetic transcripts, decision logs and sessions.
+import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import * as main from './worker'
+import { parseClaudeTranscript, parseDecisions } from './worker'
+import { DEFAULT_CONFIG, periodKey, summarize, trackedIds } from './aggregate'
+import type { Session } from './types'
+
+const line = (o: object) => JSON.stringify(o)
+
+test('sums the last cost-state of each Claude process', () => {
+  const text = [
+    line({ type: 'cost-state', startTime: 1, totalCostUSD: 0.2, totalDuration: 1000 }),
+    line({ type: 'cost-state', startTime: 1, totalCostUSD: 0.5, totalDuration: 3000 }),
+    'not json',
+    line({ type: 'cost-state', startTime: 2, totalCostUSD: 0.25, totalDuration: 500 }),
+    line({ type: 'assistant', message: { content: [{ type: 'text', text: 'Nothing to review.' }] } })
+  ].join('\n')
+  assert.deepEqual(parseClaudeTranscript(text), { costUSD: 0.75, durationMs: 3500, lastReply: 'Nothing to review.' })
+  assert.equal(parseClaudeTranscript(line({ type: 'user' })), null)
+})
+
+test('keeps valid decisions and skips malformed lines', () => {
+  const text = [
+    line({ at: '2026-01-05T10:00:00Z', card: 'X-1', decision: 'Rejected', category: 'CI', reason: 'CI failing' }),
+    line({ at: 'yesterday', decision: 'bug' }),
+    line({ at: '2026-01-05T11:00:00Z' }),
+    '{broken'
+  ].join('\n')
+  assert.deepEqual(parseDecisions(text, 'w'), [
+    { workspaceId: 'w', at: Date.parse('2026-01-05T10:00:00Z'), card: 'X-1', decision: 'rejected', category: 'ci', reason: 'CI failing' }
+  ])
+})
+
+test('tracks Orca bot folders by default, else everything', () => {
+  const bot = { id: 'b', name: 'Bot', path: '/home/u/.orca/bots/review' }
+  const repo = { id: 'r', name: 'Repo', path: '/home/u/repo' }
+  assert.deepEqual(trackedIds(DEFAULT_CONFIG, [bot, repo]), ['b'])
+  assert.deepEqual(trackedIds(DEFAULT_CONFIG, [repo]), ['r'])
+  assert.deepEqual(trackedIds({ ...DEFAULT_CONFIG, tracked: ['r'] }, [bot, repo]), ['r'])
+})
+
+test('summarizes a week: exact Claude cost, priced estimates, empty runs', () => {
+  const mon = new Date(2026, 0, 5, 12).getTime()
+  const sun = new Date(2026, 0, 11, 12).getTime()
+  assert.equal(periodKey(sun, 'week'), '2026-01-05')
+  const s = (id: string, agent: string, at: number, costUSD: number | null, lastReply: string | null, ws = 'b'): Session => ({
+    id, agent, title: id, workspaceId: ws, at, durationMs: 60000, tokens: 2_000_000, costUSD, lastReply
+  })
+  const sessions = [
+    s('1', 'claude', mon, 1, 'Reviewed 2 PRs'),
+    s('2', 'claude', sun, 0.5, 'Nada para triar.'),
+    s('3', 'codex', mon, null, null),
+    s('4', 'claude', mon, 9, 'x', 'other'),
+    s('5', 'claude', mon - 86400000, 7, 'x')
+  ]
+  const decisions = [{ workspaceId: 'b', at: mon, card: 'C', decision: 'reprovada', category: 'ci', reason: 'r' }]
+  const noPrice = summarize(sessions, decisions, DEFAULT_CONFIG, ['b'], 'week', '2026-01-05')
+  assert.equal(noPrice.rows.length, 3)
+  assert.equal(noPrice.costUSD, 1.5)
+  assert.equal(noPrice.unpriced, 1)
+  assert.equal(noPrice.emptyRuns, 1)
+  assert.equal(noPrice.emptyCostUSD, 0.5)
+  assert.deepEqual(noPrice.rejectedByCategory, [['ci', 1]])
+  const withPrice = summarize(sessions, decisions, { ...DEFAULT_CONFIG, prices: { codex: 2 } }, ['b'], 'week', '2026-01-05')
+  assert.equal(withPrice.costUSD, 5.5)
+  assert.equal(withPrice.estimated, true)
+  const hidden = summarize(sessions, decisions, { ...DEFAULT_CONFIG, hiddenAgents: ['codex'] }, ['b'], 'week', '2026-01-05')
+  assert.equal(hidden.rows.length, 2)
+})
+
+test('worker merges Orca history into its archive', async () => {
+  const host = mockHost({
+    storage: { sessions: [{ id: 'old', agent: 'codex', title: 'old', workspaceId: 'w', at: 1, durationMs: 0, tokens: 5, costUSD: null, lastReply: null }] },
+    results: {
+      'workspace.list': () => ({ workspaces: [{ id: 'w', kind: 'folder', name: 'W', path: '/nonexistent/w', branch: null, hostId: 'local' }], truncated: false }),
+      'agent.listSessions': () => ({
+        sessions: [{ sessionId: 'new', agent: 'codex', title: 'new', workspaceId: 'w', hostId: 'local', branch: null, createdAt: 10, updatedAt: 70, messageCount: 2, totalTokens: 9, running: false }],
+        truncated: false
+      })
+    }
+  })
+  const worker = await mountWorker(main, { host })
+  const r: any = await worker.request('metrics.load')
+  assert.deepEqual(r.sessions.map((x: Session) => x.id), ['new', 'old'])
+  assert.equal(r.sessions[0].durationMs, 60)
+  assert.deepEqual(r.workspaces.map((w: any) => w.id), ['w'])
+  await worker.deactivate()
+})
