@@ -35,6 +35,11 @@ export function emptyMatcher(pattern: string): (reply: string | null) => boolean
 }
 
 const pad = (n: number) => String(n).padStart(2, '0')
+/** The local calendar day of a moment, `YYYY-MM-DD`. */
+export function localDay(ms: number): string {
+  const d = new Date(ms)
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
 
 /** Local-time period a moment falls in: "2026-12" for a month, the Monday "2026-11-30" for a week. */
 export function periodKey(ms: number, kind: PeriodKind): string {

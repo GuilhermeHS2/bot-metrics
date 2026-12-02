@@ -43,4 +43,7 @@ export type Decision = {
   reason: string
 }
 
-export type MetricsData = { workspaces: Workspace[]; sessions: Session[]; decisions: Decision[]; truncated: boolean; errors: string[] }
+/** Money of the runs of one workspace on one local day, summed. */
+export type DayBreakdown = { day: string; workspaceId: string; items: Breakdown; ideas: IdeaInputs; runs: number }
+
+export type MetricsData = { workspaces: Workspace[]; sessions: Session[]; decisions: Decision[]; truncated: boolean; errors: string[]; breakdowns: DayBreakdown[] }

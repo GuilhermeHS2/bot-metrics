@@ -1,6 +1,10 @@
 // Parsing and aggregation over synthetic transcripts, decision logs and sessions.
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
+import { claudeFolder, dayBreakdowns } from './worker'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { parseDecisions } from './worker'
 import { parseClaudeTranscript } from './run'
 import { splitModelCost } from './pricing'
@@ -118,4 +122,68 @@ test('splits a real Opus 5.5 cost exactly by token kind', () => {
   // Parts always add up to the charged cost, minus web searches.
   const other = splitModelCost('claude-unknown-9', { ...usage, webSearchRequests: 2, costUSD: 1 })
   close(other.input + other.output + other.cacheRead + other.cacheWrite, 0.98)
+})
+
+test('names a workspace\'s Claude folder the way Claude Code does', () => {
+  assert.equal(claudeFolder('/Users/a/.orca/bots/x'), '-Users-a--orca-bots-x')
+})
+
+test('sums breakdowns per local day and workspace', () => {
+  const at = new Date(2026, 10, 30, 9).getTime()
+  const run = (id: string, ws: string, usd: number): Session => ({
+    id, agent: 'claude', title: id, workspaceId: ws, at, durationMs: 0, tokens: 0, costUSD: usd, lastReply: null,
+    breakdown: { 'Shell output|sed': [usd, usd] }, ideas: { longTailUSD: 0, cacheRewriteUSD: usd, startupTokens: 10, compactions: 0, calls: 2 }
+  })
+  const days = dayBreakdowns([run('1', 'w', 1), run('2', 'w', 2), run('3', 'v', 4), { ...run('4', 'w', 8), breakdown: null }])
+  const w = days.find((d) => d.workspaceId === 'w')!
+  assert.equal(days.length, 2)
+  assert.equal(w.day, '2026-11-30')
+  assert.equal(w.runs, 2)
+  assert.deepEqual(w.items['Shell output|sed'], [3, 3])
+  assert.equal(w.ideas.cacheRewriteUSD, 3)
+})
+
+function claudeHome(ws: string, files: Record<string, string>): string {
+  const home = mkdtempSync(join(tmpdir(), 'bst-'))
+  const dir = join(home, 'projects', claudeFolder(ws))
+  mkdirSync(dir, { recursive: true })
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text)
+  process.env.CLAUDE_CONFIG_DIR = home
+  return dir
+}
+const transcript = (calls: number) => [
+  line({ type: 'user', timestamp: '2026-11-30T10:00:00Z', message: { content: 'Triage new bugs' } }),
+  ...Array.from({ length: calls }, (_, i) =>
+    line({ type: 'assistant', timestamp: '2026-11-30T10:00:01Z', message: { id: 'm' + i, model: 'claude-opus-5-5', content: [{ type: 'text', text: 'Nothing to triage' }], usage: { input_tokens: 0, cache_creation_input_tokens: 10, cache_read_input_tokens: 3000 + i, output_tokens: 1 } } })),
+  line({ type: 'cost-state', startTime: 1, totalCostUSD: 0.3, totalDuration: 5000 })
+].join('\n')
+const oneWorkspace = (path: string) => mockHost({
+  results: {
+    'workspace.list': () => ({ workspaces: [{ id: 'w', kind: 'folder', name: 'W', path, branch: null, hostId: 'local' }], truncated: false }),
+    'agent.listSessions': () => ({ sessions: [], truncated: false })
+  }
+})
+
+test('finds Claude runs Orca no longer lists, and replays one', async () => {
+  claudeHome('/tmp/bst-ws', { 'run-1.jsonl': transcript(3) })
+  const worker = await mountWorker(main, { host: oneWorkspace('/tmp/bst-ws') })
+  const r: any = await worker.request('metrics.load')
+  assert.equal(r.sessions.length, 1)
+  assert.equal(r.sessions[0].title, 'Triage new bugs')
+  assert.equal(r.sessions[0].costUSD, 0.3)
+  assert.equal(r.sessions[0].breakdown, undefined)
+  assert.equal(r.breakdowns.length, 1)
+  const replay: any = await worker.request('metrics.replay', { sessionId: 'run-1' })
+  assert.equal(replay.steps.length, 3)
+  assert.equal(replay.capped, false)
+  await worker.deactivate()
+})
+
+test('caps a replay at 1,500 calls', async () => {
+  claudeHome('/tmp/bst-long', { 'long.jsonl': transcript(1501) })
+  const worker = await mountWorker(main, { host: oneWorkspace('/tmp/bst-long') })
+  const replay: any = await worker.request('metrics.replay', { sessionId: 'long' })
+  assert.equal(replay.capped, true)
+  assert.equal(replay.steps.length, 1500)
+  await worker.deactivate()
 })

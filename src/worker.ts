@@ -5,11 +5,16 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { Decision, MetricsData, Session } from './types'
-import { parseClaudeTranscript, type ClaudeCost } from './run'
+import type { DayBreakdown, Decision, MetricsData, Session } from './types'
+import { MAX_STEPS, type Step } from './attrib'
+import { localDay } from './aggregate'
+import { parseRun, type RunDetail } from './run'
 import './protocol'
 
-const CLAUDE_DIR = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
+// Read on each load so tests (and users) can point it elsewhere.
+const claudeDir = () => process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
+/** Claude Code's project folder name for a working directory. */
+export const claudeFolder = (path: string) => path.replace(/[^a-zA-Z0-9]/g, '-')
 export const DECISIONS_FILE = join('.orca-metrics', 'decisions.jsonl')
 // agent.listSessions answers at most 200 per call, so ask per workspace and keep every session
 // seen in storage: history then grows past what Orca still lists.
@@ -70,7 +75,7 @@ export function parseDecisions(text: string, workspaceId: string): Decision[] {
 /** sessionId -> transcript path, for every Claude Code project folder. */
 async function claudeTranscripts(): Promise<Map<string, string>> {
   const out = new Map<string, string>()
-  const root = join(CLAUDE_DIR, 'projects')
+  const root = join(claudeDir(), 'projects')
   for (const dir of await readdir(root).catch(() => [] as string[])) {
     for (const f of await readdir(join(root, dir)).catch(() => [] as string[])) {
       if (f.endsWith('.jsonl')) out.set(f.slice(0, -'.jsonl'.length), join(root, dir, f))
@@ -79,18 +84,78 @@ async function claudeTranscripts(): Promise<Map<string, string>> {
   return out
 }
 
-// Transcripts only grow; re-parse one only when its mtime changes.
-const cache = new Map<string, { mtimeMs: number; parsed: ClaudeCost | null }>()
+/** A run's subagent transcripts (`<id>/subagents/agent-*.jsonl`) with their type from the `.meta.json` beside each. */
+async function subagentsOf(path: string): Promise<{ type: string; text: string; mtimeMs: number }[]> {
+  const dir = join(path.slice(0, -'.jsonl'.length), 'subagents')
+  const out: { type: string; text: string; mtimeMs: number }[] = []
+  for (const f of await readdir(dir).catch(() => [] as string[])) {
+    if (!f.endsWith('.jsonl')) continue
+    const file = join(dir, f)
+    const meta = await readFile(file.slice(0, -'.jsonl'.length) + '.meta.json', 'utf8').then(JSON.parse).catch(() => ({}))
+    out.push({ type: String(meta?.agentType ?? 'agent'), text: await readFile(file, 'utf8'), mtimeMs: (await stat(file)).mtimeMs })
+  }
+  return out
+}
 
-async function claudeCost(path: string): Promise<ClaudeCost | null> {
-  const { mtimeMs } = await stat(path)
+async function readRun(path: string): Promise<RunDetail | null> {
+  const subs = await subagentsOf(path)
+  return parseRun(await readFile(path, 'utf8'), subs)
+}
+
+// Transcripts only grow; re-parse a run only when its file or a subagent's changes. Replay steps
+// are dropped here: they are rebuilt on demand.
+const cache = new Map<string, { key: number; run: RunDetail | null }>()
+
+async function runOf(path: string): Promise<RunDetail | null> {
+  let key = (await stat(path)).mtimeMs
+  const dir = join(path.slice(0, -'.jsonl'.length), 'subagents')
+  for (const f of await readdir(dir).catch(() => [] as string[])) key = Math.max(key, (await stat(join(dir, f))).mtimeMs)
   let hit = cache.get(path)
-  if (!hit || hit.mtimeMs !== mtimeMs) {
-    hit = { mtimeMs, parsed: parseClaudeTranscript(await readFile(path, 'utf8')) }
+  if (!hit || hit.key !== key) {
+    const run = await readRun(path)
+    hit = { key, run: run && { ...run, steps: [] } }
     cache.set(path, hit)
   }
-  return hit.parsed
+  return hit.run
 }
+
+/** Money per local day and workspace, summed over the runs that have a breakdown. */
+export function dayBreakdowns(sessions: readonly Session[]): DayBreakdown[] {
+  const out = new Map<string, DayBreakdown>()
+  for (const s of sessions) {
+    if (!s.breakdown || !s.ideas || !s.workspaceId) continue
+    const day = localDay(s.at)
+    const k = day + '|' + s.workspaceId
+    let d = out.get(k)
+    if (!d) out.set(k, (d = { day, workspaceId: s.workspaceId, items: {}, runs: 0, ideas: { longTailUSD: 0, cacheRewriteUSD: 0, startupTokens: 0, compactions: 0, calls: 0 } }))
+    d.runs++
+    for (const [key, v] of Object.entries(s.breakdown)) {
+      const t = (d.items[key] ??= [0, 0])
+      t[0] += v[0]
+      t[1] += v[1]
+    }
+    for (const key of Object.keys(d.ideas) as (keyof typeof d.ideas)[]) d.ideas[key] += s.ideas[key]
+  }
+  return [...out.values()].map((d) => ({ ...d, items: round(d.items), ideas: round(d.ideas) }))
+}
+
+/** Millionths of a dollar are far below what the panel shows; full floats would double storage. */
+const r6 = (n: number) => Math.round(n * 1e6) / 1e6
+const round = <T extends Record<string, any>>(o: T): T => {
+  const out: any = {}
+  for (const [k, v] of Object.entries(o)) out[k] = Array.isArray(v) ? v.map(r6) : typeof v === 'number' ? r6(v) : v
+  return out
+}
+
+/** Session fields from a parsed run; a run without a cost line keeps no exact cost and no breakdown. */
+const fromRun = (run: RunDetail | null) => ({
+  costUSD: run && !run.estimated ? run.costUSD : null,
+  claudeTokens: run?.tokens ?? null,
+  claudeCostSplit: run && !run.estimated ? round(run.split) : null,
+  lastReply: run?.lastReply ?? null,
+  breakdown: run && !run.estimated ? round(run.breakdown) : null,
+  ideas: run && !run.estimated ? round(run.ideas) : null
+})
 
 export async function loadMetrics(orca: OrcaWorkerApi): Promise<MetricsData> {
   const errors: string[] = []
@@ -107,11 +172,11 @@ export async function loadMetrics(orca: OrcaWorkerApi): Promise<MetricsData> {
   const { archive, days } = await readArchive(orca)
   for (const s of pages.flatMap((p) => p.sessions)) {
     const at = s.createdAt ?? s.updatedAt
-    let exact: ClaudeCost | null = null
+    let run: RunDetail | null = null
     const path = s.agent === 'claude' ? transcripts.get(s.sessionId) : undefined
     if (path) {
       try {
-        exact = await claudeCost(path)
+        run = await runOf(path)
       } catch (e) {
         errors.push(`${s.sessionId}: ${(e as Error).message}`)
       }
@@ -122,13 +187,36 @@ export async function loadMetrics(orca: OrcaWorkerApi): Promise<MetricsData> {
       title: s.title.slice(0, 120),
       workspaceId: s.workspaceId,
       at,
-      durationMs: exact?.durationMs ?? Math.max(0, s.updatedAt - at),
+      durationMs: run?.durationMs ?? Math.max(0, s.updatedAt - at),
       tokens: s.totalTokens,
-      costUSD: exact?.costUSD ?? null,
-      claudeTokens: exact?.tokens ?? null,
-      claudeCostSplit: exact?.split ?? null,
-      lastReply: exact?.lastReply ?? null
+      ...fromRun(run)
     })
+  }
+  // Claude runs Orca no longer lists: every transcript in each workspace's Claude folder.
+  const listed = new Set(pages.flatMap((p) => p.sessions.map((s) => s.sessionId)))
+  for (const w of workspaces) {
+    const dir = join(claudeDir(), 'projects', claudeFolder(w.path))
+    for (const f of await readdir(dir).catch(() => [] as string[])) {
+      const id = f.slice(0, -'.jsonl'.length)
+      if (!f.endsWith('.jsonl') || listed.has(id)) continue
+      try {
+        const run = await runOf(join(dir, f))
+        if (!run) continue
+        const old = archive.get(id)
+        archive.set(id, {
+          id,
+          agent: 'claude',
+          title: old?.title ?? run.firstPrompt.slice(0, 120),
+          workspaceId: w.id,
+          at: run.startedAt,
+          durationMs: run.durationMs,
+          tokens: run.tokens.input + run.tokens.output + run.tokens.cacheRead + run.tokens.cacheWrite,
+          ...fromRun(run)
+        })
+      } catch (e) {
+        errors.push(`${id}: ${(e as Error).message}`)
+      }
+    }
   }
   const sessions = [...archive.values()].sort((a, b) => b.at - a.at)
   try {
@@ -146,10 +234,21 @@ export async function loadMetrics(orca: OrcaWorkerApi): Promise<MetricsData> {
     decisions.push(...parseDecisions(log, w.id))
   }
 
-  // shortcut: every session goes to the panel in one answer (Orca caps answers at 1 MiB, about 4,000 sessions); page by period if bots grow past that.
-  return { workspaces: workspaces.filter((w) => used.has(w.id)), sessions, decisions, truncated, errors }
+  // shortcut: every session goes to the panel in one answer (Orca caps answers at 1 MiB: about 400 bytes per session plus 700 per workspace-day of breakdowns, so roughly 1,500 sessions); page by period if bots grow past that.
+  const slim = sessions.map(({ breakdown: _b, ideas: _i, ...rest }) => rest)
+  return { workspaces: workspaces.filter((w) => used.has(w.id)), sessions: slim, decisions, truncated, errors, breakdowns: dayBreakdowns(sessions) }
 }
 
 export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('metrics.load', () => loadMetrics(orca))
+  orca.panels.handle('metrics.replay', async ({ sessionId }) => {
+    const path = (await claudeTranscripts()).get(sessionId)
+    const run = path ? await readRun(path) : null
+    if (!run) return null
+    return {
+      steps: run.steps.map((s: Step) => ({ ...s, usd: s.w * run.scale })),
+      subagents: run.subagents,
+      capped: run.ideas.calls > MAX_STEPS
+    }
+  })
 }

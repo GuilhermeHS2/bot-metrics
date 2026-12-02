@@ -75,8 +75,8 @@ const VISIBLE: Record<string, [Cat, string]> = {
 }
 const KEEP_KEYS = 12
 const LONG_RUN_CALLS = 60
-// shortcut: runs without a cost line are priced at Opus 5.5's $15 per 1M input-equivalent; read each model's price if other models matter.
-const ESTIMATE_USD_PER_WEIGHT = 15 / 1e6
+// shortcut: runs without a cost line are priced at Opus 5.5's $4 per 1M fresh input; read each model's price if other models matter.
+const ESTIMATE_USD_PER_WEIGHT = 4 / 1e6
 
 function ownOf(content: unknown): Own {
   const o = emptyOwn()
