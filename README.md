@@ -12,6 +12,39 @@ An [Orca](https://github.com/stablyai/orca) sidebar panel that shows what your b
 - Amounts in **any currency**, each run at its own day's exchange rate.
 - English, or Portuguese when Orca runs in Portuguese.
 
+## Start here: make your bot log its decisions
+
+Costs work out of the box, like in any cost tracker. What this plugin adds is **what each bot decided and what that decision cost**: approvals, rejections with their reasons, and runs that found nothing to do. That part needs your bot to write one line per decision in `<bot or workspace folder>/.orca-metrics/decisions.jsonl`:
+
+```json
+{"at":"2026-01-05T10:00:00Z","card":"TASK-123","decision":"rejected","category":"ci","reason":"CI failing on the API tests"}
+```
+
+| Field | Meaning |
+|---|---|
+| `at` | ISO 8601 date |
+| `card` | the item decided: task, PR, ticket |
+| `decision` | your own words: `approved`, `rejected`, `bug`, `not-a-bug`, ... `rejected` (or the Portuguese `reprovada`) feeds the rejections table |
+| `category` | short tag to group reasons: `ci`, `security`, `tests`, ... |
+| `reason` | one line |
+
+Add this to your bot's instructions (for an Orca bot, its `SOUL.md`), replacing the path and the lists:
+
+````md
+## Metrics
+
+After deciding each item, log one line with this exact command:
+
+```
+mkdir -p "$HOME/.orca/bots/<my-bot>/.orca-metrics" && jq -nc --arg card "<item id>" --arg decision "<approved|rejected|...>" --arg category "<ci|security|tests|...|other>" --arg reason "<one-line reason>" '{at:(now|todate),card:$card,decision:$decision,category:$category,reason:$reason}' >> "$HOME/.orca/bots/<my-bot>/.orca-metrics/decisions.jsonl"
+```
+
+- A run with nothing to decide logs nothing.
+- Never edit or delete old lines.
+````
+
+`jq` builds the JSON, so quotes in the reason are escaped safely. Use an absolute path: bots often `cd` into repositories.
+
 ## Works best with Claude Code
 
 | | Claude Code | Other agents (Codex, Grok, Cursor, ...) |
@@ -62,39 +95,6 @@ Pick a Claude Code run: one row per model call with its context size, cost and t
 - **Runs with nothing to do**: a regex matched against the start of a Claude Code session's final reply. The default catches `nothing`, `no ` and `none`, plus the Portuguese `nada` and `nenhum`. Change it to fit how your bot answers when there is no work.
 
 Orca lists at most 200 sessions per workspace, so the plugin keeps every session it has seen in its own storage, and for Claude Code it also reads every transcript in the workspace's Claude folder. For other agents, open the panel at least every couple of weeks so busy bots do not lose history.
-
-## Make your bot log its decisions
-
-Costs work out of the box. Decisions and rejection reasons need one line per decision in `<bot or workspace folder>/.orca-metrics/decisions.jsonl`:
-
-```json
-{"at":"2026-01-05T10:00:00Z","card":"TASK-123","decision":"rejected","category":"ci","reason":"CI failing on the API tests"}
-```
-
-| Field | Meaning |
-|---|---|
-| `at` | ISO 8601 date |
-| `card` | the item decided: task, PR, ticket |
-| `decision` | your own words: `approved`, `rejected`, `bug`, `not-a-bug`, ... `rejected` (or the Portuguese `reprovada`) feeds the rejections table |
-| `category` | short tag to group reasons: `ci`, `security`, `tests`, ... |
-| `reason` | one line |
-
-Add this to your bot's instructions (for an Orca bot, its `SOUL.md`), replacing the path and the lists:
-
-````md
-## Metrics
-
-After deciding each item, log one line with this exact command:
-
-```
-mkdir -p "$HOME/.orca/bots/<my-bot>/.orca-metrics" && jq -nc --arg card "<item id>" --arg decision "<approved|rejected|...>" --arg category "<ci|security|tests|...|other>" --arg reason "<one-line reason>" '{at:(now|todate),card:$card,decision:$decision,category:$category,reason:$reason}' >> "$HOME/.orca/bots/<my-bot>/.orca-metrics/decisions.jsonl"
-```
-
-- A run with nothing to decide logs nothing.
-- Never edit or delete old lines.
-````
-
-`jq` builds the JSON, so quotes in the reason are escaped safely. Use an absolute path: bots often `cd` into repositories.
 
 ## Develop
 
