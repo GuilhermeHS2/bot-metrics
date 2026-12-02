@@ -1,32 +1,65 @@
 // `orca plugin test .` runs this in Node with the same runtime and checks Orca uses.
 import { assert, mockHost, mount, test } from 'orca/testing'
 import * as panel from './panel'
+import { localDay } from './aggregate'
 
 const at = new Date(2026, 0, 5, 12).getTime()
-
-test('shows the period summary for Orca bots', async () => {
-  const host = mockHost({
-    requests: {
-      'metrics.load': () => ({
-        workspaces: [{ id: 'b', name: 'Review bot', path: '/home/u/.orca/bots/review' }],
-        sessions: [
-          { id: '1', agent: 'claude', title: 'Review run', workspaceId: 'b', at, durationMs: 60000, tokens: 10, costUSD: 2, lastReply: 'Reviewed 2 PRs', claudeTokens: { input: 10, output: 5, cacheRead: 70, cacheWrite: 20 }, claudeCostSplit: { input: 0.1, output: 0.4, cacheRead: 0.5, cacheWrite: 1 } },
-          { id: '2', agent: 'claude', title: 'Review run', workspaceId: 'b', at, durationMs: 1000, tokens: 5, costUSD: 1, lastReply: 'Nothing to review' }
-        ],
-        decisions: [{ workspaceId: 'b', at, card: 'X-1', decision: 'rejected', category: 'ci', reason: 'CI failing' }],
-        truncated: false,
-        errors: []
-      })
+const load = () => ({
+  workspaces: [{ id: 'b', name: 'Review bot', path: '/home/u/.orca/bots/review' }],
+  sessions: [
+    { id: '1', agent: 'claude', title: 'Review run', workspaceId: 'b', at, durationMs: 60000, tokens: 10, costUSD: 2, lastReply: 'Reviewed 2 PRs', claudeTokens: { input: 10, output: 5, cacheRead: 70, cacheWrite: 20 }, claudeCostSplit: { input: 0.1, output: 0.4, cacheRead: 0.5, cacheWrite: 1 } },
+    { id: '2', agent: 'claude', title: 'Review run', workspaceId: 'b', at, durationMs: 1000, tokens: 5, costUSD: 1, lastReply: 'Nothing to review' }
+  ],
+  decisions: [{ workspaceId: 'b', at, card: 'X-1', decision: 'rejected', category: 'ci', reason: 'CI failing' }],
+  truncated: false,
+  errors: [],
+  breakdowns: [
+    {
+      day: localDay(at),
+      workspaceId: 'b',
+      items: { 'Shell output|sed': [0.25, 1.75], 'Startup context|context': [1, 1.25] },
+      runs: 2,
+      ideas: { longTailUSD: 0, cacheRewriteUSD: 1, startupTokens: 9000, compactions: 0, calls: 3 }
     }
-  })
+  ]
+})
+const replay = () => ({ steps: [{ t: at, ctx: 12345, out: 10, w: 1, seg: 1, add: [[1, 'sed', 500]], usd: 0.2 }], subagents: [], capped: false })
+const drawn = (view: { tree(): unknown }) => JSON.stringify(view.tree())
+
+test('shows the summary, where the money went, ideas and a replay', async () => {
+  const host = mockHost({ requests: { 'metrics.load': load, 'metrics.replay': replay } })
   const view = await mount(panel, { host })
-  // KeyValue and Table carry their values as props, not text nodes.
-  const drawn = JSON.stringify(view.tree())
-  for (const want of ['US$ 3.00', '1 (50%) · US$ 1.00', 'CI failing', '(empty) Review run', 'Cache hit rate', '70%', '70 · US$ 0.50', '20 · US$ 1.00']) assert.ok(drawn.includes(want), want)
+  for (const want of ['3.00', '1 (50%)', 'CI failing', '(empty) Review run', 'Cache hit rate', '70%']) assert.ok(drawn(view).includes(want), want)
+  await view.select({ type: 'Tabs' }, 'money')
+  for (const want of ['Shell output', '1.75', '58%', '1.50']) assert.ok(drawn(view).includes(want), want)
+  await view.select({ type: 'Tabs' }, 'optimize')
+  for (const want of ['Keep the cache warm between runs', 'Check for work before starting the model']) assert.ok(drawn(view).includes(want), want)
+  await view.select({ type: 'Tabs' }, 'replay')
+  await view.select({ type: 'Select', label: 'Run' }, '1')
+  for (const want of ['12,345', 'Shell output sed', '0.20']) assert.ok(drawn(view).includes(want), want)
   await view.select({ type: 'Tabs' }, 'settings')
-  const settings = JSON.stringify(view.tree())
-  for (const want of ['Review bot (2)', 'claude: USD per 1M tokens', 'nothing']) assert.ok(settings.includes(want), want)
+  for (const want of ['Review bot (2)', 'claude: USD per 1M tokens', 'nothing', 'Currency']) assert.ok(drawn(view).includes(want), want)
   assert.deepEqual(view.errors, [])
   assert.deepEqual(view.refusals, [])
+  await view.unmount()
+})
+
+test('shows amounts in the chosen currency at the run\'s rate', async () => {
+  const host = mockHost({
+    requests: { 'metrics.load': load, 'metrics.rates': () => ({ rates: { [localDay(at)]: 5 }, stale: false, error: null }) }
+  })
+  const view = await mount(panel, { host, persisted: { plugin: { config: { currency: 'BRL' } } } })
+  assert.ok(drawn(view).includes('R$'), 'R$')
+  assert.ok(drawn(view).includes('15.00'), '15.00')
+  await view.unmount()
+})
+
+test('falls back to USD with a warning when rates cannot be had', async () => {
+  const host = mockHost({
+    requests: { 'metrics.load': load, 'metrics.rates': () => ({ rates: {}, stale: true, error: 'offline' }) }
+  })
+  const view = await mount(panel, { host, persisted: { plugin: { config: { currency: 'BRL' } } } })
+  assert.ok(drawn(view).includes('No BRL exchange rates'), 'warning')
+  assert.ok(drawn(view).includes('$3.00'), 'USD amount')
   await view.unmount()
 })
