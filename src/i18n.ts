@@ -2,7 +2,7 @@
 import type { PeriodKind } from './aggregate'
 
 const en = {
-  title: 'Bot metrics',
+  title: 'Bot Spend Tracker',
   refresh: 'Refresh',
   loading: 'Reading agent sessions',
   loadFailed: 'Could not read agent sessions',
@@ -76,7 +76,7 @@ export type Strings = typeof en
 
 const pt: Strings = {
   ...en,
-  title: 'Métricas dos bots',
+  title: 'Gastos dos bots',
   refresh: 'Atualizar',
   loading: 'Lendo as sessões dos agentes',
   loadFailed: 'Não consegui ler as sessões',

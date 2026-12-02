@@ -1,4 +1,64 @@
-// `orca plugin check` renders the panel with the real worker, which reads this machine's bots.
+// `orca plugin check` and `orca plugin shot --scenario` render the panel on demo data: two bots
+// and a Codex workspace over two weeks. The store screenshots come from these scenarios.
 import { defineCheck } from 'orca/testing'
+import type { Session } from './types'
 
-export default defineCheck({ live: {} })
+const demo = (name: string) => new URL(`../demo/${name}`, import.meta.url).pathname
+const workspaces = [
+  { id: 'demo:review', kind: 'folder', name: 'PR review bot', path: demo('review-bot'), branch: null, hostId: 'local' },
+  { id: 'demo:triage', kind: 'folder', name: 'Bug triage bot', path: demo('triage-bot'), branch: null, hostId: 'local' },
+  { id: 'demo:codex', kind: 'worktree', name: 'web-app refactor', path: demo('codex'), branch: 'refactor', hostId: 'local' }
+]
+
+/** Deterministic demo sessions: a run every 4 hours per bot, a third of them with nothing to do. */
+function sessions(): Session[] {
+  const out: Session[] = []
+  const start = Date.UTC(2026, 10, 23, 9)
+  for (let i = 0; i < 78; i++) {
+    const bot = i % 2 ? 'demo:triage' : 'demo:review'
+    const empty = i % 3 === 0
+    const at = start + i * 4 * 3600_000
+    const scale = empty ? 0.35 : 1 + ((i * 37) % 10) / 10
+    const split = { input: 0.002 * scale, output: 0.09 * scale, cacheRead: 0.12 * scale, cacheWrite: 0.48 * scale }
+    out.push({
+      id: `demo-${i}`,
+      agent: 'claude',
+      title: bot === 'demo:review' ? 'Review open pull requests' : 'Triage new bug reports',
+      workspaceId: bot,
+      at,
+      durationMs: Math.round((empty ? 25 : 180 + ((i * 53) % 240)) * 1000),
+      tokens: Math.round(900_000 * scale),
+      costUSD: split.input + split.output + split.cacheRead + split.cacheWrite,
+      claudeTokens: { input: Math.round(40 * scale), output: Math.round(4_500 * scale), cacheRead: Math.round(600_000 * scale), cacheWrite: Math.round(60_000 * scale) },
+      claudeCostSplit: split,
+      lastReply: empty ? 'Nothing to review right now.' : 'Reviewed 3 pull requests: 2 approved, 1 rejected.'
+    })
+  }
+  for (let i = 0; i < 6; i++) {
+    out.push({ id: `codex-${i}`, agent: 'codex', title: 'Split the checkout form into steps', workspaceId: 'demo:codex', at: start + (168 + i * 20 + 3) * 3600_000, durationMs: 1_200_000, tokens: 1_400_000, costUSD: null, lastReply: null })
+  }
+  return out
+}
+
+const storage: Record<string, Session[]> = {}
+for (const s of sessions()) (storage['sessions:' + new Date(s.at).toISOString().slice(0, 10)] ??= []).push(s)
+
+const base = {
+  storage: storage as any,
+  results: {
+    'workspace.list': () => ({ workspaces, truncated: false }),
+    'agent.listSessions': () => ({ sessions: [], truncated: false })
+  },
+  persisted: {
+    plugin: {
+      config: { tracked: null, hiddenAgents: [], prices: { codex: 1.5 }, emptyPattern: '^\\s*(nada|nenhum|nenhuma|nothing|no |none)' },
+      kind: 'week'
+    }
+  }
+}
+
+export default defineCheck({
+  allBots: { ...base, persisted: { plugin: { ...base.persisted.plugin, scope: 'all' } } },
+  reviewBot: { ...base, persisted: { plugin: { ...base.persisted.plugin, scope: 'demo:review' } } },
+  month: { ...base, persisted: { plugin: { ...base.persisted.plugin, scope: 'all', kind: 'month' } } }
+})

@@ -1,4 +1,4 @@
-# Bot metrics
+# Bot Spend Tracker
 
 An [Orca](https://github.com/stablyai/orca) sidebar panel that shows what your bots and agents cost, how long they take and what they decide, per week or month.
 
@@ -27,7 +27,7 @@ Why: Orca's session history (`agent.listSessions`) gives every agent's total tok
 orca plugin install GuilhermeHS2/bot-metrics
 ```
 
-Or find **Bot metrics** in Settings → Plugins (community marketplace). It asks for:
+Or find **Bot Spend Tracker** in Settings → Plugins (community marketplace). It asks for:
 
 - running its own worker on your machine (it reads Claude Code transcripts and decision logs; it never writes outside its own storage),
 - reading your agent session history,
@@ -81,6 +81,8 @@ mkdir -p "$HOME/.orca/bots/<my-bot>/.orca-metrics" && jq -nc --arg card "<item i
 orca plugin dev watch . --check
 orca plugin test . --json
 ```
+
+The store images in `store/` come from demo data (`demo/` and `src/panel.check.ts`), never from real bots. To rebuild them, hide Orca's window, shoot each scenario (`allBots`, `reviewBot`, `month`) with `orca plugin shot . --scenario <name> --theme <dark|light> --width 560 --height 1000 --out .orca/store/<name>-<theme>.png`, then run `python3 store/build.py` (needs Pillow).
 
 ## License
 

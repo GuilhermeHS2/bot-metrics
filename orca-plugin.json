@@ -1,9 +1,41 @@
 {
   "manifestVersion": 2,
   "id": "bot-metrics",
-  "name": "Bot metrics",
-  "version": "0.3.0",
+  "name": "Bot Spend Tracker",
+  "version": "0.4.0",
   "description": "Cost, time and results of your Orca bots and agents per week or month. Exact cost for Claude Code; token-based estimates for other agents.",
+  "author": {
+    "name": "GuilhermeHS2",
+    "url": "https://github.com/GuilhermeHS2"
+  },
+  "repository": "https://github.com/GuilhermeHS2/bot-metrics",
+  "homepage": "https://github.com/GuilhermeHS2/bot-metrics#readme",
+  "license": "MIT",
+  "icon": "store/icon.png",
+  "cover": {
+    "path": "store/cover.png",
+    "alt": "Bot Spend Tracker panels showing cost, Claude Code cache tokens and decisions of demo bots"
+  },
+  "screenshots": [
+    {
+      "path": "store/screenshot-bot.png",
+      "caption": "One bot's week: cost, empty runs and rejections by reason",
+      "theme": "dark",
+      "alt": "Bot Spend Tracker panel: one bot's week: cost, empty runs and rejections by reason"
+    },
+    {
+      "path": "store/screenshot-all.png",
+      "caption": "Every tracked bot in one week, with cost per decision",
+      "theme": "light",
+      "alt": "Bot Spend Tracker panel: every tracked bot in one week, with cost per decision"
+    },
+    {
+      "path": "store/screenshot-month.png",
+      "caption": "Monthly summary",
+      "theme": "dark",
+      "alt": "Bot Spend Tracker panel: monthly summary"
+    }
+  ],
   "engines": {
     "orca": ">=1.4.259"
   },
@@ -14,7 +46,7 @@
     "panels": [
       {
         "id": "bot-metrics",
-        "title": "Bot metrics",
+        "title": "Bot Spend Tracker",
         "icon": "bar-chart-3",
         "entry": "src/panel.tsx",
         "ui": "components"
