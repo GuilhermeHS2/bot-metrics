@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "bot-metrics",
   "name": "Bot metrics",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Cost, time and results of your Orca bots and agents per week or month. Exact cost for Claude Code; token-based estimates for other agents.",
   "engines": {
     "orca": ">=1.4.259"

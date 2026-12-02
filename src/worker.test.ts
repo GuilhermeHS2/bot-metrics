@@ -1,7 +1,7 @@
 // Parsing and aggregation over synthetic transcripts, decision logs and sessions.
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
-import { parseClaudeTranscript, parseDecisions } from './worker'
+import { parseClaudeTranscript, parseDecisions, splitModelCost } from './worker'
 import { DEFAULT_CONFIG, periodKey, summarize, trackedIds } from './aggregate'
 import type { Session } from './types'
 
@@ -19,7 +19,8 @@ test('sums the last cost-state of each Claude process', () => {
     costUSD: 0.75,
     durationMs: 3500,
     lastReply: 'Nothing to review.',
-    tokens: { input: 1, output: 2, cacheRead: 30, cacheWrite: 4 }
+    tokens: { input: 1, output: 2, cacheRead: 30, cacheWrite: 4 },
+    split: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
   })
   assert.equal(parseClaudeTranscript(line({ type: 'user' })), null)
 })
@@ -94,7 +95,25 @@ test('worker merges Orca history into its archive', async () => {
   const worker = await mountWorker(main, { host })
   const r: any = await worker.request('metrics.load')
   assert.deepEqual(r.sessions.map((x: Session) => x.id), ['new', 'old'])
+  // The single 0.2.0 key moved into one key per UTC day.
+  assert.deepEqual(Object.keys(host.data().storage).sort(), ['sessions:1970-01-01'])
+  assert.equal((host.data().storage['sessions:1970-01-01'] as unknown[]).length, 2)
   assert.equal(r.sessions[0].durationMs, 60)
   assert.deepEqual(r.workspaces.map((w: any) => w.id), ['w'])
   await worker.deactivate()
+})
+
+test('splits a real Opus 5.5 cost exactly by token kind', () => {
+  // Opus 5.5: $4 input, $20 output, $0.20 cache read, $8 1-hour cache write per 1M tokens.
+  const usage = { inputTokens: 10, outputTokens: 336, cacheReadInputTokens: 303637, cacheCreationInputTokens: 65679,
+    cacheCreationEphemeral5mInputTokens: 0, cacheCreationEphemeral1hInputTokens: 65679, webSearchRequests: 0, costUSD: 0.5929194 }
+  const split = splitModelCost('claude-opus-5-5', usage)
+  const close = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} vs ${b}`)
+  close(split.input, 10 * 4e-6)
+  close(split.output, 336 * 20e-6)
+  close(split.cacheRead, 303637 * 0.2e-6)
+  close(split.cacheWrite, 65679 * 8e-6)
+  // Parts always add up to the charged cost, minus web searches.
+  const other = splitModelCost('claude-unknown-9', { ...usage, webSearchRequests: 2, costUSD: 1 })
+  close(other.input + other.output + other.cacheRead + other.cacheWrite, 0.98)
 })

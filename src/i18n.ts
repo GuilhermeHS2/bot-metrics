@@ -38,7 +38,7 @@ const en = {
   cacheWrite: 'Cache write',
   cacheHitRate: 'Cache hit rate',
   cacheHint:
-    'Hit rate = cache read ÷ all prompt tokens. Cache reads cost about 10% of fresh input and cache writes 125% (5-minute cache) to 200% (1-hour cache), so a low rate means you pay to rebuild the context on every run.',
+    'Hit rate = cache read ÷ all prompt tokens. The USD per line is the exact cost split by each model’s prices. A cache read costs 2.5% to 10% of fresh input depending on the model (5% on Opus 5.5), a cache write 125% (5-minute cache) or 200% (1-hour cache): a low hit rate means every run pays to rebuild its context.',
   unpricedTitle: (n: number) => `${n} session(s) without a cost`,
   unpricedHint: 'Set a price per 1M tokens for that agent in Settings to estimate it.',
   decisionsByType: 'Decisions by type',
@@ -112,7 +112,7 @@ const pt: Strings = {
   cacheWrite: 'Escrita de cache',
   cacheHitRate: 'Aproveitamento do cache',
   cacheHint:
-    'Aproveitamento = leitura de cache ÷ todos os tokens de entrada. Ler do cache custa cerca de 10% da entrada nova e escrever no cache de 125% (cache de 5 min) a 200% (cache de 1 h), então um valor baixo indica que cada run paga para remontar o contexto.',
+    'Aproveitamento = leitura de cache ÷ todos os tokens de entrada. O valor em US$ de cada linha é o custo exato dividido pelos preços de cada modelo. Ler do cache custa de 2,5% a 10% da entrada nova conforme o modelo (5% no Opus 5.5), escrever no cache 125% (cache de 5 min) ou 200% (cache de 1 h): aproveitamento baixo indica que cada run paga para remontar o contexto.',
   unpricedTitle: (n) => `${n} sessão(ões) sem custo`,
   unpricedHint: 'Defina o preço por 1M de tokens desse agente em Configurar para estimar.',
   decisionsByType: 'Decisões por tipo',

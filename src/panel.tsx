@@ -84,6 +84,8 @@ function Overview({ d, t }: { d: MetricsData; t: Strings }) {
   if (!list.length) return <EmptyState icon="bot" title={t.noSessions} description={t.noSessionsHint} />
   const p = read(period) ?? list[0]
   const s = summarize(d.sessions, d.decisions, c, ids, k, p)
+  const withCost = (tokens: number, cost: number | undefined) =>
+    tokens.toLocaleString(env.locale) + (cost === undefined ? '' : ` · ${usd(cost)}`)
   const pct = s.emptyRuns !== null && s.rows.length ? Math.round((s.emptyRuns / s.rows.length) * 100) : 0
 
   return (
@@ -137,10 +139,10 @@ function Overview({ d, t }: { d: MetricsData; t: Strings }) {
         <KeyValue
           label={t.claudeTokens(s.claude.sessions)}
           items={[
-            { label: t.inputTokens, value: s.claude.input.toLocaleString(env.locale) },
-            { label: t.outputTokens, value: s.claude.output.toLocaleString(env.locale) },
-            { label: t.cacheRead, value: s.claude.cacheRead.toLocaleString(env.locale) },
-            { label: t.cacheWrite, value: s.claude.cacheWrite.toLocaleString(env.locale) },
+            { label: t.inputTokens, value: withCost(s.claude.input, s.claudeCost?.input) },
+            { label: t.outputTokens, value: withCost(s.claude.output, s.claudeCost?.output) },
+            { label: t.cacheRead, value: withCost(s.claude.cacheRead, s.claudeCost?.cacheRead) },
+            { label: t.cacheWrite, value: withCost(s.claude.cacheWrite, s.claudeCost?.cacheWrite) },
             {
               label: t.cacheHitRate,
               value: s.cacheHitRate === null ? '-' : `${Math.round(s.cacheHitRate * 100)}%`,

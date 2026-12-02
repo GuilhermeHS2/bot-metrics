@@ -93,10 +93,21 @@ export function summarize(
         cacheWrite: split.reduce((t, x) => t + x.cacheWrite, 0)
       }
     : null
+  const costs = rows.filter((r) => r.claudeCostSplit).map((r) => r.claudeCostSplit as ClaudeTokens)
+  const claudeCost = costs.length
+    ? {
+        input: costs.reduce((t, x) => t + x.input, 0),
+        output: costs.reduce((t, x) => t + x.output, 0),
+        cacheRead: costs.reduce((t, x) => t + x.cacheRead, 0),
+        cacheWrite: costs.reduce((t, x) => t + x.cacheWrite, 0)
+      }
+    : null
   const prompt = claude ? claude.input + claude.cacheRead + claude.cacheWrite : 0
   return {
     /** Claude Code sessions with a known token split; null when there are none. */
     claude,
+    /** USD per token kind for the same Claude sessions; null before 0.3.0 data exists. */
+    claudeCost,
     /** Share of Claude prompt tokens read from cache instead of sent fresh or written to it. */
     cacheHitRate: prompt ? claude!.cacheRead / prompt : null,
     rows,
