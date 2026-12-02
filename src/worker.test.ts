@@ -26,7 +26,8 @@ test('sums the last cost-state of each Claude process', () => {
     durationMs: 3500,
     lastReply: 'Nothing to review.',
     tokens: { input: 1, output: 2, cacheRead: 30, cacheWrite: 4 },
-    split: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+    split: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    byModel: { m: 0 }
   })
   assert.equal(parseClaudeTranscript(line({ type: 'user' })), null)
 })
@@ -307,5 +308,33 @@ test('charts: the chosen scope and period, priced with the shared settings', asy
   assert.deepEqual(r.byProject, [{ key: 'bots', value: 3, sessions: 2, unpriced: 1 }])
   // Every chat of the period, dearest first, for the panel to search and open.
   assert.deepEqual(r.chats.map((c) => [c.id, c.title, c.workspace, c.cost, c.keys]), [['a', 'a', 'Review bot', 3, []], ['c', 'c', 'Review bot', null, []]])
+  await worker.deactivate()
+})
+
+test('diagnostics: runs, notes and settings lists of the chosen scope, in the saved currency', async () => {
+  const day = (d: number) => new Date(2026, 10, d, 12).getTime()
+  const s = (id: string, at: number, tokens: number) => ({ sessionId: id, agent: 'codex', title: id, workspaceId: 'w', hostId: 'local', branch: null, createdAt: at, updatedAt: at, messageCount: 1, totalTokens: tokens, running: false })
+  const host = mockHost({
+    storage: { settings: { prices: { codex: 1e6 }, currency: 'BRL', manualRate: 5, notes: [{ at: day(27), text: 'shorter prompt', workspaceId: null }] } },
+    results: {
+      'workspace.list': () => ({ workspaces: [{ id: 'w', kind: 'worktree', name: 'Review bot', project: 'bots', path: '/home/u/.orca/bots/review', branch: null, hostId: 'local' }], truncated: false }),
+      'agent.listSessions': () => ({ sessions: [s('a', day(30), 3), s('b', day(24), 4), { ...s('c', day(30), 9), agent: 'grok' }], truncated: false })
+    }
+  })
+  const worker = await mountWorker(main, { host })
+  const r: any = await worker.request('metrics.diagnostics', { scope: 'nope', kind: 'week', period: null, locale: 'pt-BR' })
+  assert.equal(r.scope, 'all', 'an unknown scope falls back to the tracked bots')
+  assert.equal(r.currency, 'BRL')
+  assert.equal(r.period, '2026-11-30')
+  assert.deepEqual(r.scopes, [{ id: 'w', name: 'Review bot' }])
+  assert.deepEqual(r.workspaces, [{ id: 'w', name: 'Review bot', path: '/home/u/.orca/bots/review', runs: 3, tracked: true }])
+  assert.deepEqual(r.agents, ['codex', 'grok'])
+  assert.equal(r.overview.cost, 15)
+  assert.equal(r.overview.runs, 2)
+  assert.equal(r.overview.unpriced, 1)
+  assert.equal(r.overview.previous, 20)
+  // Cost per run before and after the note: 4 tokens before (x5), 3 after.
+  assert.deepEqual(r.notes.map((n: any) => [n.text, n.before, n.after]), [['shorter prompt', 20, 15]])
+  assert.deepEqual(r.ideas, [])
   await worker.deactivate()
 })

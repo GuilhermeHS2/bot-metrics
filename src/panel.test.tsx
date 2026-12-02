@@ -29,7 +29,9 @@ const drawn = (view: { tree(): unknown }) => JSON.stringify(view.tree())
 test('shows the summary, where the money went, ideas and a replay', async () => {
   const host = mockHost({ requests: { 'metrics.load': load, 'metrics.breakdown': breakdown, 'metrics.replay': replay } })
   const view = await mount(panel, { host })
-  for (const want of ['3.00', '1 (50%)', 'CI failing', '(empty) Review run', 'Cache hit rate', '70%', 'Cost per day', 'Last 8 weeks', 'Peak: ', 'current', 'Nothing spent: ', 'Cache read · 70']) assert.ok(drawn(view).includes(want), want)
+  for (const want of ['3.00', '1 (50%)', 'Cost per decision', '1 decision logged', 'Every rejection (1)', 'CI failing', 'Cache hit rate', '70%', 'Cache read · 70', 'Spend panel']) assert.ok(drawn(view).includes(want), want)
+  // Charts by day, workspace and chat live in the Spend panel only.
+  for (const gone of ['Peak: ', 'Last 8 weeks', 'Most expensive chats']) assert.ok(!drawn(view).includes(gone), gone)
   await view.select({ type: 'Tabs' }, 'money')
   for (const want of ['Shell output', '1.75', '58%', '1.50']) assert.ok(drawn(view).includes(want), want)
   await view.select({ type: 'Tabs' }, 'optimize')
@@ -64,7 +66,7 @@ test('falls back to USD with a warning when rates cannot be had', async () => {
   await view.unmount()
 })
 
-test('Everything adds every workspace and chats outside one, ranked by cost', async () => {
+test('Everything adds every workspace and chats outside one', async () => {
   const everything = () => {
     const d = load()
     d.workspaces.push({ id: '-', name: '', path: '' })
@@ -73,9 +75,9 @@ test('Everything adds every workspace and chats outside one, ranked by cost', as
   }
   const host = mockHost({ requests: { 'metrics.load': everything, 'metrics.breakdown': () => [] } })
   const view = await mount(panel, { host })
-  assert.ok(!drawn(view).includes('Refactor the parser'), 'bots only by default')
+  assert.ok(!drawn(view).includes('10.00'), 'bots only by default')
   await view.select({ type: 'Select', label: 'Bot / workspace' }, 'everything')
-  for (const want of ['10.00', 'Most expensive chats', 'Refactor the parser', 'Outside a workspace']) assert.ok(drawn(view).includes(want), want)
+  for (const want of ['10.00', 'Outside a workspace']) assert.ok(drawn(view).includes(want), want)
   assert.deepEqual(view.errors, [])
   await view.unmount()
 })

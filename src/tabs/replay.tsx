@@ -69,7 +69,7 @@ export function Replay({ v }: { v: View }) {
                 { key: 'type', label: t.subagents },
                 { key: 'cost', label: t.cost, align: 'end', width: 'sm' }
               ]}
-              rows={r.replay.subagents.map((s) => ({ key: s.type, cells: { type: s.type, cost: fmt(s.usd * v.rate(r.replay!.steps[0]?.t ?? 0)) } }))}
+              rows={r.replay.subagents.map((s, i) => ({ key: String(i), cells: { type: s.description ? `${s.type}: ${s.description}` : s.type, cost: fmt(s.usd * v.rate(r.replay!.steps[0]?.t ?? 0)) } }))}
             />
           )}
         </Stack>

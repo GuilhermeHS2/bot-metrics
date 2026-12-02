@@ -3,7 +3,11 @@ import type { PeriodKind } from './aggregate'
 import type { IdeaId } from './ideas'
 
 const en = {
-  title: 'Bot Spend Tracker',
+  title: 'Bot diagnostics',
+  wasted: (v: string) => `${v} spent on them`,
+  decisionsN: (n: number) => `${n} decision${n === 1 ? '' : 's'} logged`,
+  rejectedList: (n: number) => `Every rejection (${n})`,
+  seeCharts: 'Cost per day, per workspace and per chat, and what each agent of a chat cost: open the Spend panel.',
   refresh: 'Refresh',
   loading: 'Reading agent sessions',
   loadFailed: 'Could not read agent sessions',
@@ -27,13 +31,14 @@ const en = {
   noSpendPeriods: (n: number, of: number, k: PeriodKind) => `Nothing spent in ${n} of the ${of} ${k}s.`,
   weekOf: (d: string) => `Week of ${d}`,
   inProgress: (k: PeriodKind) => `The last ${k} is still running.`,
-  period: 'Period',
+  period: 'View by',
   week: 'Week',
   month: 'Month',
-  which: 'Which',
+  which: 'Period',
   periodLabel: (key: string, kind: PeriodKind) => {
     const [y, m, d] = key.split('-')
-    return kind === 'month' ? `${m}/${y}` : `Week of ${y}-${m}-${d}`
+    // Same wording as panel/charts.html, so both panels name a period alike.
+    return kind === 'month' ? new Date(+y, +m - 1, 1).toLocaleDateString('en', { month: 'long', year: 'numeric' }) : `Week of ${m}/${d}/${y}`
   },
   summary: 'Summary',
   totalCost: 'Total cost',
@@ -163,7 +168,11 @@ export type Strings = typeof en
 
 const pt: Strings = {
   ...en,
-  title: 'Gastos dos bots',
+  title: 'Diagnóstico dos bots',
+  wasted: (v) => `${v} gastos nelas`,
+  decisionsN: (n) => `${n} decis${n === 1 ? 'ão registrada' : 'ões registradas'}`,
+  rejectedList: (n) => `Todas as reprovações (${n})`,
+  seeCharts: 'Custo por dia, por workspace e por chat, e quanto cada agente de um chat gastou: abra o painel Gastos.',
   refresh: 'Atualizar',
   loading: 'Lendo as sessões dos agentes',
   loadFailed: 'Não consegui ler as sessões',
@@ -187,13 +196,13 @@ const pt: Strings = {
   noSpendPeriods: (n, of, k) => `Sem gasto em ${n} ${k === 'week' ? 'das' : 'dos'} ${of} ${k === 'week' ? 'semanas' : 'meses'}.`,
   weekOf: (d) => `Semana de ${d}`,
   inProgress: (k) => (k === 'week' ? 'A última semana ainda está em andamento.' : 'O último mês ainda está em andamento.'),
-  period: 'Período',
+  period: 'Ver por',
   week: 'Semana',
   month: 'Mês',
-  which: 'Qual',
+  which: 'Período',
   periodLabel: (key, kind) => {
     const [y, m, d] = key.split('-')
-    return kind === 'month' ? `${m}/${y}` : `Semana de ${d}/${m}/${y}`
+    return kind === 'month' ? new Date(+y, +m - 1, 1).toLocaleDateString('pt-BR', { month: 'long', year: 'numeric' }) : `Semana de ${d}/${m}/${y}`
   },
   summary: 'Resumo',
   totalCost: 'Custo total',

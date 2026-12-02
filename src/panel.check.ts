@@ -67,14 +67,15 @@ const base = {
   },
   persisted: {
     plugin: {
-      config: { tracked: null, hiddenAgents: [], prices: { codex: 1.5 }, emptyPattern: '^\\s*(nada|nenhum|nenhuma|nothing|no |none)', currency: 'USD', manualRate: 0, notes: [] },
-      kind: 'week'
+      config: { tracked: null, hiddenAgents: [], prices: { codex: 1.5 }, emptyPattern: '^\\s*(nada|nenhum|nenhuma|nothing|no |none)', currency: 'USD', manualRate: 0, notes: [] }
     }
   }
 }
+// Both panels read the shown scope and period from storage (`filters`).
+const showing = (filters: object) => ({ ...base, storage: { ...base.storage, filters } })
 
 export default defineCheck({
-  allBots: { ...base, persisted: { plugin: { ...base.persisted.plugin, scope: 'all' } } },
-  reviewBot: { ...base, persisted: { plugin: { ...base.persisted.plugin, scope: 'demo:review' } } },
-  month: { ...base, persisted: { plugin: { ...base.persisted.plugin, scope: 'all', kind: 'month' } } }
+  allBots: showing({ scope: 'all', kind: 'week' }),
+  reviewBot: showing({ scope: 'demo:review', kind: 'week' }),
+  month: showing({ scope: 'all', kind: 'month' })
 })

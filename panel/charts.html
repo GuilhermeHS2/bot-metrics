@@ -2,252 +2,1331 @@
 <html>
 <head>
 <meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
 <style>
-  /* One validated hue carries magnitude (dataviz reference palette, slot 1); text never wears it. */
-  :root, html.light { --surface: #fafafa; --text: #191919; --muted: #6b6b6b; --line: #e3e3e3; --series: #257de0; --series-soft: #b3d0f2; --track: #ececec; --field: #fff; }
-  html.dark { --surface: #0b0e12; --text: #ececec; --muted: #969aa0; --line: #24282e; --series: #338ced; --series-soft: #1f4670; --track: #1b1f25; --field: #14181d; }
-  @media (prefers-color-scheme: dark) { html:not(.light) { --surface: #0b0e12; --text: #ececec; --muted: #969aa0; --line: #24282e; --series: #338ced; --series-soft: #1f4670; --track: #1b1f25; --field: #14181d; } }
+  /* Minimal: flat surfaces, 1px lines, one accent (blue) in a few tints, grays for the rest.
+     Red/green/orange only where they mean up/down/warning. Light values keep text and links at 4.5:1. */
+  :root, html.light {
+    --bg: #f5f5f7; --card: #ffffff; --fill: rgba(118,118,128,.08); --fill-2: rgba(118,118,128,.16);
+    --label: #1d1d1f; --label-2: #5b5b64; --label-3: #6b6b74; --sep: #e3e3e8;
+    --blue: #0a62d0; --blue-soft: rgba(10,98,208,.3); --blue-3: #6ea2e6; --blue-4: #b9d3f4; --blue-d: #084a9e;
+    --neu: #aeaeb2; --neu-2: #d1d1d6; --orange: #a65400;
+    --up: #c4321f; --down: #1f7a3a; --ok: #1f7a3a;
+  }
+  html.dark {
+    --bg: #1c1c1e; --card: #242427; --fill: rgba(120,120,128,.14); --fill-2: rgba(120,120,128,.26);
+    --label: #f2f2f5; --label-2: #a3a3ab; --label-3: #8f8f98; --sep: #36363a;
+    --blue: #4c9bff; --blue-soft: rgba(76,155,255,.38); --blue-3: #8ebfff; --blue-4: #c6deff; --blue-d: #2565b8;
+    --neu: #6b6b70; --neu-2: #4a4a4e; --orange: #ffb340;
+    --up: #ff7b6e; --down: #4ad66d; --ok: #4ad66d;
+  }
+  @media (prefers-color-scheme: dark) { html:not(.light) {
+    --bg: #1c1c1e; --card: #242427; --fill: rgba(120,120,128,.14); --fill-2: rgba(120,120,128,.26);
+    --label: #f2f2f5; --label-2: #a3a3ab; --label-3: #8f8f98; --sep: #36363a;
+    --blue: #4c9bff; --blue-soft: rgba(76,155,255,.38); --blue-3: #8ebfff; --blue-4: #c6deff; --blue-d: #2565b8;
+    --neu: #6b6b70; --neu-2: #4a4a4e; --orange: #ffb340;
+    --up: #ff7b6e; --down: #4ad66d; --ok: #4ad66d;
+  } }
+  .ph { width: 15px; height: 15px; flex: none; fill: currentColor; }
+  /* Keep the width fixed when the scrollbar appears, or opening a row would redraw the page. */
+  html { scrollbar-gutter: stable; }
+  [hidden] { display: none !important; }
   * { box-sizing: border-box; }
-  body { margin: 0; padding: 10px 12px 16px; background: var(--surface); color: var(--text); font: 12px/1.4 -apple-system, system-ui, sans-serif; overflow-x: hidden; }
-  .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; margin-bottom: 4px; }
-  .filters label { display: flex; flex-direction: column; gap: 2px; font-size: 10px; color: var(--muted); min-width: 0; }
-  .filters label.wide { grid-column: 1 / -1; }
-  select { font: inherit; font-size: 12px; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; min-width: 0; }
-  details { margin: 2px 0 6px; }
-  summary { cursor: pointer; font-size: 11px; color: var(--muted); }
-  details .filters { margin-top: 6px; }
-  h3 { font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 14px 0 6px; }
-  .hero { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
-  .hero b { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .note { font-size: 10px; color: var(--muted); margin-top: 2px; }
-  .warn { font-size: 11px; color: var(--text); border-left: 2px solid var(--series); padding: 2px 8px; margin: 8px 0; }
-  .bars { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; gap: 5px 8px; align-items: center; }
-  .bars span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .track { height: 6px; border-radius: 3px; background: var(--track); }
-  .fill { height: 6px; border-radius: 3px; background: var(--series); }
-  input[type=search] { font: inherit; font-size: 12px; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; width: 100%; }
-  .chat { border-bottom: 1px solid var(--line); margin: 0; }
-  .chat summary { display: flex; gap: 8px; padding: 5px 0; font-size: 12px; color: var(--text); list-style: none; }
-  .chat summary::-webkit-details-marker { display: none; }
-  .chat .muted { color: var(--muted); }
-  .chat summary .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .chat[open] summary .t { white-space: normal; }
-  .chat dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0 0 8px; font-size: 11px; }
-  .chat dt { color: var(--muted); }
-  .chat dd { margin: 0; }
-  .key { font: inherit; font-size: 10px; color: var(--text); background: var(--track); border: 0; border-radius: 4px; padding: 1px 5px; margin: 0 4px 2px 0; cursor: pointer; }
+  body { margin: 0; background: var(--bg); color: var(--label); font: 13px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+  button, select, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; border-radius: 4px; }
   .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .muted { color: var(--label-2); }
+  .note { font-size: 12px; color: var(--label-2); margin: 6px 2px 0; }
+  @media (prefers-reduced-motion: no-preference) { .chev { transition: transform .2s ease; } .fill { transition: width .25s ease; } }
+
+  /* Top bar: tabs on the left, refresh and Settings on the right */
+  .top { position: sticky; top: 0; z-index: 10; display: flex; align-items: stretch; gap: 20px; height: 48px; padding: 0 16px; background: var(--bg); border-bottom: 1px solid var(--sep); }
+  .brand { align-self: center; display: flex; align-items: center; gap: 8px; font-weight: 650; font-size: 14px; letter-spacing: -.01em; white-space: nowrap; }
+  .brand i { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: var(--blue); color: #fff; }
+  html.dark .brand i { color: #0b1a2e; }
+  @media (prefers-color-scheme: dark) { html:not(.light) .brand i { color: #0b1a2e; } }
+  .brand i .ph { width: 13px; height: 13px; }
+  .tabs { display: flex; gap: 18px; }
+  .tabs button { display: flex; align-items: center; gap: 6px; border: 0; border-bottom: 2px solid transparent; background: none; padding: 2px 0 0; color: var(--label-2); font-weight: 550; white-space: nowrap; }
+  .tabs button:hover { color: var(--label); }
+  .tabs button[aria-current="page"] { color: var(--label); border-bottom-color: var(--blue); }
+  .tabs button:focus-visible { outline-offset: -2px; }
+  .crumb { align-self: center; color: var(--label-2); white-space: nowrap; }
+  .crumb b { color: var(--label); font-weight: 600; }
+  .right { margin-left: auto; align-self: center; display: flex; align-items: center; gap: 6px; }
+  .saved { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--ok); white-space: nowrap; }
+  .saved.bad { color: var(--up); }
+  .tb { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 10px; border: 1px solid var(--sep); border-radius: 7px; background: transparent; color: var(--label); font-weight: 550; white-space: nowrap; }
+  .tb:hover:not(:disabled) { background: var(--fill); }
+  .tb:disabled { opacity: .5; cursor: default; }
+  .tb.icon { width: 28px; padding: 0; justify-content: center; }
+  .tb svg { width: 14px; height: 14px; flex: none; }
+  .spin svg { animation: spin 1s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin svg { animation: none; } }
+  @media (max-width: 480px) { .tb .lbl { display: none; } .top { gap: 16px; } }
+  @media (max-width: 400px) { .brand { display: none; } }
+
+  /* Toolbar with the filters: same place on both tabs */
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px 4px; }
+  .pager { display: inline-flex; align-items: stretch; border: 1px solid var(--sep); border-radius: 7px; overflow: hidden; }
+  .pager > button:not(.dd) { display: grid; place-items: center; width: 28px; min-height: 26px; border: 0; background: none; color: var(--label-2); }
+  .pager button .ph { width: 13px; height: 13px; }
+  .pager button:hover:not(:disabled) { background: var(--fill); }
+  .pager button:disabled { color: var(--label-3); opacity: .5; cursor: default; }
+  .controls .scope { max-width: 100%; min-width: 0; }
+  .stamp { margin-left: auto; font-size: 12px; color: var(--label-2); white-space: nowrap; }
+  main { padding: 10px 16px 28px; }
+
+  /* Segmented control: a gray track, the chosen item raised */
+  .seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: var(--fill); max-width: 100%; }
+  .seg button { flex: 1 1 auto; min-height: 24px; padding: 0 11px; border: 0; border-radius: 6px; background: none; font-size: 12px; font-weight: 550; color: var(--label-2); white-space: nowrap; }
+  .seg button:hover { color: var(--label); }
+  .seg button[aria-pressed="true"] { background: var(--card); color: var(--label); box-shadow: 0 1px 2px rgba(0,0,0,.14); }
+  html.dark .seg button[aria-pressed="true"] { background: #4a4a4f; }
+  @media (prefers-color-scheme: dark) { html:not(.light) .seg button[aria-pressed="true"] { background: #4a4a4f; } }
+  .seg button:focus-visible { outline-offset: 0; }
+
+  section { margin-top: 12px; }
+  .sh { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin: 0 2px 10px; }
+  h2 { display: flex; align-items: center; gap: 7px; font-size: 13.5px; font-weight: 600; margin: 0; }
+  h2 .ph { color: var(--label-2); }
+  .card { background: var(--card); border: 1px solid var(--sep); border-radius: 12px; overflow: hidden; }
+  .pad { padding: 14px 16px; }
+  /* Figures in a row: 3 or 4 wide on a wide panel, 2 wide on a narrow one */
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+  .tiles.three { grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); }
+  @media (min-width: 480px) { .tiles.three { grid-template-columns: 1.35fr 1fr; } .tiles.three .hero { grid-row: span 2; } }
+  .tile { position: relative; background: var(--card); border: 1px solid var(--sep); border-radius: 12px; padding: 12px 14px; min-width: 0; }
+  .tile .label { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 550; color: var(--label-2); }
+  .tile .label .ph { width: 14px; height: 14px; }
+  .tile .val { font-size: 19px; line-height: 1.25; font-weight: 700; letter-spacing: -.02em; margin: 4px 0 2px; overflow: hidden; text-overflow: ellipsis; }
+  .tile.hero { padding: 16px; }
+  .tile.hero .val { font-size: 34px; letter-spacing: -.03em; margin: 8px 0 6px; }
+  .tile.hero .spark { position: absolute; right: 14px; bottom: 14px; width: 42%; height: 40px; }
+  @media (max-width: 479px) { .tile.hero .spark { display: none; } .tiles.three .hero { grid-column: 1 / -1; } .tile.hero .val { font-size: 28px; } }
+  .ring { display: flex; align-items: center; gap: 8px; }
+  .ring svg { flex: none; }
+  .tile .s { font-size: 12px; color: var(--label-2); overflow-wrap: anywhere; }
+  .tile.warn { border-color: color-mix(in srgb, var(--orange) 55%, transparent); }
+  .tile.warn .val { color: var(--orange); }
+  .delta { font-weight: 500; }
+  .delta.up { color: var(--up); } .delta.down { color: var(--down); }
+  .callout { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 12px; padding: 10px 14px; border: 1px solid color-mix(in srgb, var(--orange) 45%, transparent); border-radius: 12px; }
+  .callout > .ph { color: var(--orange); }
+  .callout b { font-weight: 600; }
+  .callout .link { margin-left: auto; }
+
   svg { display: block; }
-  svg text { font: 10px -apple-system, system-ui, sans-serif; fill: var(--muted); }
-  svg text.val { fill: var(--text); font-weight: 600; }
-  svg path:hover { opacity: .85; }
-  .fill.soft { background: var(--series-soft); }
-  .off { color: var(--muted); }
-  .cur { font-weight: 600; }
-  .num { font-variant-numeric: tabular-nums; text-align: right; }
-  button { font: inherit; font-size: 11px; color: var(--text); background: none; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; cursor: pointer; }
-  .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
-  .top strong { font-size: 13px; }
+  svg text { font: 10px -apple-system, system-ui, sans-serif; fill: var(--label-2); }
+  svg text.val { fill: var(--label); font-weight: 600; }
+
+  /* Token split: one stacked bar, then a legend that carries every value. */
+  .stack { display: flex; height: 10px; border-radius: 5px; overflow: hidden; gap: 2px; background: var(--fill); }
+  .stack span { display: block; min-width: 2px; }
+  .legend { margin-top: 10px; }
+  .legend .row { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto auto; align-items: center; gap: 4px 8px; padding: 6px 0; border-top: 1px solid var(--sep); }
+  .legend .row:first-child { border-top: 0; }
+  .dot { width: 10px; height: 10px; border-radius: 3px; }
+  .legend small { display: block; font-size: 12px; color: var(--label-2); }
+  .pct { min-width: 34px; text-align: right; color: var(--label-2); font-size: 12px; }
+  .tok { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 16px; align-items: center; }
+  .tok .legend { margin-top: 0; }
+
+  /* Per day, a week on a wide panel: one cube per day in tints of the accent; days to come are dashed */
+  .stage { position: relative; height: 214px; perspective: 1100px; perspective-origin: 40% -40%; margin: 0 4px; }
+  .world { position: absolute; left: 20px; right: 0; bottom: 34px; height: 150px; transform-style: preserve-3d; transform: rotateX(-12deg) rotateY(-11deg); }
+  .avg { position: absolute; left: -14px; right: -6px; height: 0; border-top: 1px dashed var(--neu); transform: translateZ(16px); }
+  .avgl { position: absolute; right: 6px; font-size: 11px; font-weight: 550; color: var(--label-2); }
+  .cube { position: absolute; bottom: 0; width: 30px; transform-style: preserve-3d; transform-origin: bottom; }
+  .cube .f { position: absolute; display: block; }
+  .cube .fr { inset: 0; transform: translateZ(15px); border-radius: 2px 2px 0 0; background: var(--blue); }
+  .cube .bk { inset: 0; transform: translateZ(-15px); background: var(--blue-d); }
+  .cube .rt { top: 0; bottom: 0; left: 0; width: 30px; transform: rotateY(90deg) translateZ(15px); background: var(--blue-d); }
+  .cube .tp { left: 0; width: 30px; height: 30px; top: calc(50% - 15px); background: var(--blue-3); }
+  .cube.ghost .f { background: transparent; border: 1px dashed var(--neu); }
+  .cube .vl { position: absolute; left: 50%; bottom: 100%; transform: translate(-50%, -12px) translateZ(15px); font-size: 11px; font-weight: 700; white-space: nowrap; }
+  .cube .dl { position: absolute; top: 100%; left: 50%; transform: translate(-50%, 10px) translateZ(15px); font-size: 11px; font-weight: 600; color: var(--label-2); }
+  .cube.ghost .dl { color: var(--label-3); }
+
+  /* Token split as a ring with depth: stacked discs, each a little brighter */
+  .donut { position: relative; height: 180px; }
+  .dscene { position: absolute; inset: 0; perspective: 700px; display: grid; place-items: center; }
+  .pie { position: relative; width: 160px; height: 160px; transform-style: preserve-3d; transform: rotateX(58deg); }
+  .pie i { position: absolute; inset: 0; border-radius: 50%; background: var(--cg); -webkit-mask: radial-gradient(circle, transparent 44%, #000 45%); mask: radial-gradient(circle, transparent 44%, #000 45%); }
+  .pie .topl { transform: translateZ(16px); }
+  .dcenter { position: absolute; left: 0; right: 0; top: 64px; text-align: center; pointer-events: none; }
+  .dcenter b { display: block; font-size: 19px; letter-spacing: -.02em; }
+  .dcenter small { display: block; font-size: 10.5px; color: var(--label-2); }
+
+  /* History as a line; the running period dashed */
+  .gl { stroke: var(--sep); }
+  svg text.cur { fill: var(--label); font-weight: 650; }
+  .tipbg { fill: var(--card); stroke: var(--sep); }
+  svg text.tip { fill: var(--label); font-size: 11px; font-weight: 650; }
+
+  /* One chat: columns as wide as the prompt's calls, as tall as its cost */
+  .pchart text.pl { font-weight: 600; }
+  .pchart text.pl.hot { fill: var(--blue); }
+  .lgd { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 2px 0; font-size: 11.5px; color: var(--label-2); }
+  .lgd i { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  .hotnote { display: flex; gap: 8px; align-items: flex-start; margin: 0 2px 10px; font-size: 12.5px; color: var(--label-2); }
+  .hotnote .ph { color: var(--blue); margin-top: 2px; }
+  .hotnote b { color: var(--label); font-weight: 600; }
+
+  /* Entrances, only when the tab or the period changes */
+  @media (prefers-reduced-motion: no-preference) {
+    .anim .tile, .anim > section, .anim > .foot { animation: rise .5s cubic-bezier(.2,.8,.2,1) both; }
+    .anim > section:nth-of-type(2) { animation-delay: 60ms; } .anim > section:nth-of-type(3) { animation-delay: 120ms; } .anim > section:nth-of-type(n+4) { animation-delay: 180ms; }
+    .anim .cube { animation: rise3d .9s cubic-bezier(.25,1.2,.4,1) both; }
+    .anim .pie { animation: spin 1.2s cubic-bezier(.2,.9,.25,1) both; }
+    .anim .hln { stroke-dasharray: 2400; stroke-dashoffset: 2400; animation: draw 1.4s .2s cubic-bezier(.4,0,.2,1) forwards; }
+    .anim .har, .anim .pk { animation: fade .8s .6s both; }
+    .anim .grow { transform-box: fill-box; transform-origin: bottom; animation: up .8s cubic-bezier(.25,1.2,.4,1) both; }
+    .anim .rg { animation: ring 1s .2s cubic-bezier(.2,.8,.2,1) both; }
+    @keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+    @keyframes rise3d { from { transform: scaleY(.001); } }
+    @keyframes spin { from { transform: rotateX(88deg) scale(.6); } }
+    @keyframes draw { to { stroke-dashoffset: 0; } }
+    @keyframes fade { from { opacity: 0; } }
+    @keyframes up { from { transform: scaleY(0); } }
+    @keyframes ring { from { stroke-dashoffset: var(--c); } }
+  }
+
+  /* Rows: name and detail on the left, value right-aligned, every row on the same three columns */
+  .list { list-style: none; margin: 0; padding: 0; }
+  .list > li + li > .rowbtn, .list > li + li > .plain { border-top: 1px solid var(--sep); }
+  .rowbtn, .plain { display: grid; grid-template-columns: minmax(0, 1fr) auto 12px; grid-template-rows: auto auto; align-items: center; column-gap: 10px; width: 100%; padding: 8px 12px; border: 0; background: none; text-align: left; }
+  .rowbtn:hover, button.plain:hover { background: var(--fill); }
+  .rowbtn:active { background: var(--fill-2); }
+  .rowbtn .t, .plain .t { grid-column: 1; font-weight: 500; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+  .rowbtn .s, .plain .s { grid-column: 1; font-size: 12px; color: var(--label-2); overflow-wrap: anywhere; }
+  .rowbtn:focus-visible, .more:focus-visible, button.plain:focus-visible { outline-offset: -2px; border-radius: 0; }
+  .plain.full .t { display: block; -webkit-line-clamp: none; }
+  #out.stale { opacity: .55; }
+  @media (prefers-reduced-motion: no-preference) { #out { transition: opacity .15s ease; } }
+  .rowbtn .v, .plain .v { grid-row: 1 / span 2; grid-column: 2; text-align: right; font-weight: 500; }
+  .rowbtn .chev { grid-row: 1 / span 2; grid-column: 3; color: var(--label-3); }
+  .rowbtn[aria-expanded="true"] .chev { transform: rotate(90deg); }
+  .meter { grid-column: 1 / span 2; height: 4px; border-radius: 2px; background: var(--fill); margin-top: 4px; }
+  .meter .fill { height: 4px; border-radius: 2px; background: var(--blue); }
+  .meter .fill.soft { background: var(--neu); }
+  .nest { background: var(--bg); padding: 8px 8px 10px 14px; border-top: 1px solid var(--sep); }
+  .nest .nest { background: var(--card); padding: 8px 4px 10px 10px; }
+  .more { width: 100%; padding: 8px 12px; border: 0; border-top: 1px solid var(--sep); background: none; color: var(--blue); text-align: left; }
+  .more:hover { background: var(--fill); }
+  .sub { font-size: 11px; font-weight: 600; letter-spacing: .02em; color: var(--label-2); margin: 10px 4px 6px; text-transform: uppercase; }
+  .sub:first-child { margin-top: 2px; }
+  .search { width: 100%; min-height: 30px; border: 1px solid var(--sep); border-radius: 6px; background: var(--card); padding: 4px 10px; margin-bottom: 8px; }
+  .search::placeholder, .field input::placeholder { color: var(--label-3); }
+  .p-i { color: var(--label-3); font-size: 11px; margin-right: 4px; }
+  .empty { padding: 14px 12px; color: var(--label-2); }
+  .steps { padding: 10px 12px; margin: 0; }
+  .addrow { display: flex; gap: 8px; margin-bottom: 8px; }
+  .addrow .search { margin: 0; }
+  .btn { flex: none; min-height: 30px; padding: 0 14px; border: 0; border-radius: 6px; background: var(--blue); color: #fff; font-weight: 600; }
+  html.dark .btn { color: #0b1a2e; }
+  @media (prefers-color-scheme: dark) { html:not(.light) .btn { color: #0b1a2e; } }
+  .btn:disabled { opacity: .45; cursor: default; }
+  .link { border: 0; background: none; padding: 0; color: var(--blue); font-size: inherit; text-align: left; }
+  .link:hover { text-decoration: underline; }
+  .link.wide { display: block; width: 100%; padding: 10px 2px; }
+  .s .link { display: inline-block; min-height: 24px; padding: 3px 6px; margin: -3px 0; }
+  .foot { margin-top: 16px; }
+  .link.wide.foot { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border: 1px solid var(--sep); border-radius: 12px; background: var(--card); }
+  .link.wide.foot:hover { text-decoration: none; background: var(--fill); }
+  .link.wide.foot .ph { color: var(--label-2); }
+  .link.wide.foot span { flex: 1; }
+
+  /* Settings: title and explanation on the left, controls on the right; one column when narrow */
+  .srow { display: grid; grid-template-columns: minmax(130px, 34%) minmax(0, 1fr); gap: 8px 20px; padding: 16px 0; border-bottom: 1px solid var(--sep); margin: 0; }
+  .srow:first-child { padding-top: 2px; }
+  .srow:last-child { border-bottom: 0; }
+  .srow > div:first-child p { margin: 4px 0 0; font-size: 12px; color: var(--label-2); }
+  @media (max-width: 520px) { .srow { grid-template-columns: minmax(0, 1fr); } }
+  .check { display: flex; align-items: center; gap: 10px; padding: 7px 10px; cursor: pointer; min-width: 0; }
+  .check:hover { background: var(--fill); }
+  .list > li + li > .check, .list > li + li > .field { border-top: 1px solid var(--sep); }
+  .check input { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--blue); }
+  .check .t { min-width: 0; overflow-wrap: anywhere; }
+  .check .c { margin-left: auto; color: var(--label-2); font-size: 12px; white-space: nowrap; }
+  .filter { width: 100%; min-height: 30px; border: 0; border-bottom: 1px solid var(--sep); background: transparent; padding: 0 10px; }
+  .field { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 10px; }
+  .list .field { margin: 0; padding: 6px 10px; }
+  .field:last-child { margin-bottom: 0; }
+  .field > label, .field > .k { min-width: 84px; color: var(--label-2); }
+  .list .field > .check { padding: 0; flex: 1; }
+  .list .field > .check:hover { background: none; }
+  .field input, .fields input { min-height: 28px; color: var(--label); border: 1px solid var(--sep); border-radius: 6px; background: var(--card); padding: 0 8px; }
+  .field input.num, .fields input.num { width: 110px; text-align: right; }
+  .field input.mono { width: 100%; font: 12px ui-monospace, "SF Mono", Menlo, monospace; }
+  .fields input[aria-invalid="true"], .field input[aria-invalid="true"] { border-color: var(--up); outline: 1px solid var(--up); }
+  .msg { flex-basis: 100%; font-size: 12px; color: var(--label-2); }
+  .msg.bad { color: var(--up); }
+  .msg.ok { color: var(--ok); }
+  .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+  .fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: center; gap: 8px 12px; }
+  .fields > label { color: var(--label-2); }
+  .fields > :not(label) { justify-self: start; }
+  .fields .msg { grid-column: 2; margin-top: -2px; }
+  @media (max-width: 360px) { .fields { grid-template-columns: minmax(0, 1fr); } .fields .msg { grid-column: 1; } }
+
+  /* Dropdown: a button and a list drawn by the panel, the same in every theme */
+  .dd { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 28px; max-width: 100%; padding: 0 8px 0 10px; border: 1px solid var(--sep); border-radius: 6px; background: var(--card); color: var(--label); text-align: left; }
+  .dd:hover { background: var(--fill); }
+  .dd[aria-expanded="true"] { border-color: var(--blue); }
+  .dd .ddv { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .dd svg { flex: none; color: var(--label-2); }
+  .pager .dd { flex: none; min-width: 150px; justify-content: center; border: 0; border-left: 1px solid var(--sep); border-right: 1px solid var(--sep); border-radius: 0; min-height: 26px; }
+  .pager .dd .ddv { flex: 1 0 auto; text-align: center; overflow: visible; }
+  .menu { position: absolute; z-index: 50; margin: 0; padding: 4px; list-style: none; background: var(--card); border: 1px solid var(--sep); border-radius: 8px; box-shadow: 0 10px 28px rgba(0,0,0,.28); overflow-y: auto; max-width: calc(100vw - 16px); outline: none; }
+  .menu li { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 12px 0 8px; border-radius: 5px; cursor: pointer; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .menu li svg { flex: none; color: var(--blue); visibility: hidden; }
+  .menu li[aria-selected="true"] { font-weight: 600; }
+  .menu li[aria-selected="true"] svg { visibility: visible; }
+  .menu li.on { background: var(--fill-2); }
+  @media (prefers-reduced-motion: no-preference) { .menu { animation: pop .12s ease-out; } @keyframes pop { from { opacity: 0; transform: translateY(-4px); } } }
 </style>
 </head>
 <body>
-<div class="top"><strong id="title"></strong><button id="refresh"></button></div>
-<div class="filters">
-  <label class="wide"><span id="l-scope"></span><select id="scope"></select></label>
-  <label><span id="l-kind"></span><select id="kind"></select></label>
-  <label><span id="l-period"></span><select id="period"></select></label>
-</div>
-<details><summary id="l-settings"></summary>
-  <div class="filters">
-    <label><span id="l-trend"></span><select id="n"></select></label>
-    <label><span id="l-currency"></span><select id="currency"></select></label>
+<header class="top">
+  <button id="close" class="tb icon" type="button" hidden style="align-self:center"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg></button>
+  <span class="brand" id="brand">Bot spend</span>
+  <nav class="tabs" id="tabs"></nav>
+  <span class="crumb" id="crumb" hidden></span>
+  <div class="right">
+    <span id="saved" class="saved" role="status"></span>
+    <button id="refresh" class="tb icon" type="button"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9"/><path d="M13.5 2.5v3h-3"/></svg></button>
+    <button id="openSettings" class="tb" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span class="lbl" id="settingsLbl"></span></button>
   </div>
-</details>
+</header>
+<div class="controls" id="controls">
+  <div class="seg" id="kind" role="group"></div>
+  <div class="pager">
+    <button id="older" type="button" disabled>‹</button>
+    <button id="period" class="dd" type="button"></button>
+    <button id="newer" type="button" disabled>›</button>
+  </div>
+  <button id="scope" class="dd scope" type="button" hidden></button>
+  <span class="stamp" id="stamp"></span>
+</div>
+<p id="err" class="note" role="status" hidden style="margin:10px 16px 0"></p>
 <main id="out"></main>
 <script>
 const pt = (orca.locale || navigator.language || 'en').toLowerCase().startsWith('pt')
 const L = pt ? {
-  title: 'Gráficos de gasto', refresh: 'Atualizar', scope: 'Bot / workspace', kind: 'Período', period: 'Qual', settings: 'Configurações', trend: 'Tendência', currency: 'Moeda',
-  tracked: 'Bots acompanhados', everything: 'Tudo: todos os workspaces e chats', outside: 'Fora de um workspace', others: 'Outros', week: 'Semana', month: 'Mês',
-  total: (k) => (k === 'week' ? 'Custo da semana' : 'Custo do mês'), perDay: () => 'Custo por dia', last: (n, k) => `Últimos ${n} ${k === 'week' ? 'semanas' : 'meses'}`.replace('Últimos', k === 'week' ? 'Últimas' : 'Últimos'),
-  byWs: 'Custo por bot ou workspace', byAgent: 'Custo por agente', byChat: 'Custo por chat', find: 'Buscar chat ou card (ex.: PROJ-A1B2)', chatsTop: (n, t) => `${n} chats. Os ${t} mais caros abaixo; busque para ver os outros.`, chatsFound: (n) => `${n} chat${n === 1 ? '' : 's'} encontrado${n === 1 ? '' : 's'}.`, keyTotal: (k, v, n, ov, on) => `${k}: ${v} em ${n} chat${n === 1 ? '' : 's'} sobre o card (o mais citado no chat).${on ? ` Outros ${on} chats só mencionam o card (${ov}, não somados).` : ''}`, noChat: 'Nenhum chat com esse texto neste período.', ws: 'Workspace', when: 'Quando', took: 'Duração', tokens: 'Tokens', agent: 'Agente', cards: 'Cards citados', small: (n, v) => `+ ${n} chats pequenos (${v} no total)`, onlyMention: 'Só mencionam o card:', estimated: ' (estimado)', byProject: 'Custo por projeto', noPrice: 'sem preço', unpriced: (n) => `${n} run${n > 1 ? 's' : ''} sem custo conhecido, fora da soma.`, vs: (p, k, run) => `${p > 0 ? '▲' : p < 0 ? '▼' : '='} ${Math.abs(p)}% vs ${k === 'week' ? 'semana anterior' : 'mês anterior'}${run ? ' até o mesmo ponto' : ''}`,
-  running: (k) => (k === 'week' ? 'Semana atual em destaque, ainda em andamento.' : 'Mês atual em destaque, ainda em andamento.'), past: 'Período escolhido em destaque.',
-  empty: 'Nenhum gasto neste escopo.', loading: 'Lendo as sessões…', failed: 'Não deu para ler as sessões: ', noRates: (c) => `Sem cotação de ${c}: valores em USD.`, periodsN: (n) => `${n} períodos`, peak: (d, v) => `Pico: ${d}, ${v}`, chosen: 'atual', picked: 'escolhido', weekOf: (d) => `Semana de ${d}`
+  title: 'Gastos', refresh: 'Atualizar', refreshing: 'Atualizando', updated: (t) => `Atualizado às ${t}`, kind: 'Ver por', period: 'Período', older: 'Período anterior', newer: 'Próximo período',
+  week: 'Semana', month: 'Mês', weekOf: (d) => `Semana de ${d}`, total: (k) => (k === 'week' ? 'Gasto da semana' : 'Gasto do mês'),
+  vs: (p, k, run) => `${p > 0 ? '▲' : p < 0 ? '▼' : '='} ${Math.abs(p)}% vs ${k === 'week' ? 'semana anterior' : 'mês anterior'}${run ? ' até agora' : ''}`, nChats: (n) => `${n} chat${n === 1 ? '' : 's'}`,
+  perDay: (k) => (k === 'week' ? 'Por dia' : 'Por dia do mês'), peak: (d, v) => `Pico: ${d}, ${v}`,
+  byToken: 'Por tipo de token', tokenHint: 'Cada chamada relê o contexto inteiro: leitura de cache costuma ser a maior parte. Escrita de cache alta indica contexto refeito do zero.',
+  kinds: { cacheRead: 'Leitura de cache', cacheWrite: 'Escrita de cache', output: 'Resposta (saída)', input: 'Entrada nova', other: 'Sem divisão' }, otherHint: 'outros agentes, runs sem custo exato e buscas na web', tokensN: (n) => `${n} tokens`,
+  spendBy: 'Gastos por', dims: { bots: 'Bots', chats: 'Chats', workspaces: 'Workspaces', projects: 'Projetos' },
+  find: 'Buscar chat ou card (ex.: PROJ-A1B2)', noChat: 'Nenhum chat com esse texto neste período.', keyTotal: (k, v, n) => `${k}: ${v} em ${n} chat${n === 1 ? '' : 's'} sobre o card.`,
+  outside: 'Fora de um workspace', noProject: 'Sem projeto', noGroup: (d) => `Nenhum gasto em ${d.toLowerCase()} neste período.`, showAll: (n) => `Mostrar todos (${n})`,
+  byPrompt: 'Por prompt', inOrder: 'Em ordem', dearest: 'Mais caros', withAgents: (v) => `inclui ${v} em agentes`, calls: (n) => `${n} chamada${n === 1 ? '' : 's'}`,
+  promptHint: 'Cada prompt custa o que levou para respondê-lo: chamadas ao modelo e agentes que ele criou. Prompts tardios custam mais porque o contexto já está maior.',
+  byAgent: 'Por agente', self: 'O próprio chat', reading: 'Lendo o chat…', chatFailed: 'Não deu para ler este chat: ', noTranscript: 'Transcript do chat não encontrado neste computador.', claudeOnly: 'Custo por prompt só existe para chats do Claude Code.',
+  noPrice: 'sem preço', estimated: 'estimado', history: 'Histórico', periodsN: (n) => `${n} períodos`, last: (n, k) => `Últim${k === 'week' ? 'as' : 'os'} ${n} ${k === 'week' ? 'semanas' : 'meses'}.`, running: (k) => (k === 'week' ? 'A semana atual ainda está em andamento.' : 'O mês atual ainda está em andamento.'),
+  empty: 'Nenhum gasto neste período.', loading: 'Lendo as sessões…', failed: 'Não deu para ler as sessões: ', noRates: (c) => `Sem cotação de ${c}: valores em USD.`,
+  seeDiag: 'Por que gastou isso: decisões, runs vazias, onde foi o dinheiro e ideias para economizar ›',
+  tabs: { spend: 'Gastos', diag: 'Diagnóstico' }, sections: 'Seções', settings: 'Ajustes', close: 'Voltar (Esc)', showLess: 'Mostrar menos', saving: 'Salvando…', saved: 'Salvo', saveFailed: 'Não deu para salvar',
+  avgDay: (v) => `média ${v}/dia`, top: 'Pico', hot: (i, v, p, n) => `<b>#${i} custou ${v} (${p}% do chat)</b> em ${n}.`, lgdH: 'altura = custo', lgdW: 'largura = nº de chamadas', lgdHot: 'mais caro', ctxUpTo: (v) => `contexto até ${v}`,
+  setPrice: 'Definir preço', avgChat: 'Média por chat', chatsT: 'Chats', biggest: (v) => `maior: ${v}`, inWs: (n) => `em ${n} workspace${n === 1 ? '' : 's'}`,
+  emptyNotSaved: 'Vazia: não foi salva (casaria com toda run).', patternOk: 'Válida e salva.', badNumber: 'Número inválido (use 5,42): não foi salvo.',
+  filterWs: (n) => `Filtrar ${n} workspaces`, sessionsN: (n) => `${n} sess${n === 1 ? 'ão' : 'ões'}`, restore: 'Restaurar', restoreHint: 'Cada botão desfaz só aquele item.', noWs: 'Nenhum workspace com esse nome.',
+  cats: { 'Startup context': 'Contexto inicial', 'Shell output': 'Saída do terminal', 'Harness lists': 'Listas do harness', 'Own earlier output': 'Respostas anteriores', Prompts: 'Prompts', 'File reads': 'Leitura de arquivos', 'Compacted summary': 'Resumo compactado', Output: 'Resposta', Search: 'Busca', Edits: 'Edições', Subagents: 'Subagentes', Skills: 'Skills', Web: 'Web', 'Tool loading': 'Carga de ferramentas', 'MCP tools': 'Ferramentas MCP', 'Other tools': 'Outras ferramentas', 'Unexplained growth': 'Crescimento sem explicação' },
+  byCall: (n) => `Chamada a chamada (${n})`, context: 'contexto', compacted: 'compactado', capped: 'Só as primeiras 1.500 chamadas aparecem.',
+  scope: 'Mostrando', allTracked: 'Bots acompanhados', everything: 'Tudo: todos os workspaces e chats', noRuns: 'Nenhuma run aqui neste período. Escolha os bots em Ajustes.',
+  cost: 'Custo', costEst: 'Custo (parte estimada)', vsSame: (p, k) => `${p > 0 ? '▲' : p < 0 ? '▼' : '='} ${Math.abs(p)}% vs ${k === 'week' ? 'a semana anterior' : 'o mês anterior'} até o mesmo ponto`,
+  vsPrev: (p, k) => `${p > 0 ? '▲' : p < 0 ? '▼' : '='} ${Math.abs(p)}% vs ${k === 'week' ? 'semana' : 'mês'} anterior`,
+  runsT: 'Runs', avg: (d, v) => `${d} · média ${v}`, emptyRuns: 'Sem nada a fazer', wasted: (v) => `${v} gastos nelas`, claudeOnlyShort: 'só Claude Code',
+  perDecision: 'Por decisão', decisionsN: (n) => `${n} decis${n === 1 ? 'ão' : 'ões'}`, noDecisions: 'sem decisões',
+  unpriced: (n) => `${n} run${n === 1 ? '' : 's'} sem custo`, unpricedHint: 'Defina o preço por 1M de tokens desse agente em Ajustes para estimar.',
+  decisions: 'Decisões registradas', noDecisionsHint: 'Nenhuma decisão registrada no período. Veja no README como fazer o bot registrar.',
+  rejectedBy: 'Reprovações por motivo', rejectedAll: (n) => `Todas as reprovações (${n})`,
+  money: 'Onde foi o dinheiro', paidAgain: (v) => `pago de novo ${v}`, cacheHit: (p) => `Aproveitamento do cache: ${p}%.`,
+  moneyHint: 'Exato: o custo de cada run do Claude Code dividido pelo que havia no contexto. Pago de novo é o que os blocos custaram depois da chamada que os trouxe.',
+  noBreakdown: 'Sem divisão aqui: só runs do Claude Code com o transcript nesta máquina têm.',
+  ideas: 'Para economizar', ideaSub: (e, v) => `esforço ${e} · custa hoje ${v}`, ideasHint: 'A economia é uma estimativa grosseira para ordenar onde olhar; os custos são exatos.', noIdeas: 'Nada que valha mudar neste período.',
+  didItWork: 'Deu certo?', notesHint: 'Anote cada mudança que fizer. O custo por run nos 3 dias antes e depois é comparado, para o que está sendo mostrado acima.',
+  notePlaceholder: 'O que você mudou?', addNote: 'Anotar', noteSub: (d, a, b) => `${d} · runs ${a} / ${b}`, remove: 'Remover', noNotes: 'Nenhuma anotação ainda.',
+  replayHint: 'Chamada a chamada de um run: abra o chat em Gastos.', warnings: 'Avisos',
+  trackWhat: 'Bots acompanhados', trackHint: 'Entram no Diagnóstico quando ele mostra "Bots acompanhados". Por padrão, os seus bots do Orca (~/.orca/bots).',
+  currency: 'Moeda', manualRate: (c) => `Taxa fixa (${c} por 1 USD)`, manualHint: 'Vazio = taxa do dia.',
+  currencyHint: 'Fora o USD, as taxas diárias vêm do Banco Central Europeu pelo frankfurter.dev: só o código da moeda e as datas são enviados. Cada run usa a taxa do seu dia.',
+  agentsPrices: 'Agentes e preços', pricesHint: 'Desmarque um agente para deixá-lo de fora. Preço em USD por 1M de tokens, usado quando não há custo exato: o Orca só dá o total de tokens, então é uma estimativa grosseira.',
+  perMillion: 'USD / 1M', exact: 'exato', emptyPattern: 'Resposta que significa "nada a fazer"', emptyHint: 'Regex comparada com o início da resposta final de uma sessão do Claude Code, sem diferenciar maiúsculas.',
+  badRegex: 'Regex inválida: não foi salva.', resetPattern: 'Restaurar a regex padrão', resetTracked: 'Voltar ao padrão dos bots'
 } : {
-  title: 'Spend charts', refresh: 'Refresh', scope: 'Bot / workspace', kind: 'Period', period: 'Which', settings: 'Settings', trend: 'Trend', currency: 'Currency',
-  tracked: 'Tracked bots', everything: 'Everything: every workspace and chat', outside: 'Outside a workspace', others: 'Others', week: 'Week', month: 'Month',
-  total: (k) => (k === 'week' ? 'Cost this week' : 'Cost this month'), perDay: () => 'Cost per day', last: (n, k) => `Last ${n} ${k}s`,
-  byWs: 'Cost by bot or workspace', byAgent: 'Cost by agent', byChat: 'Cost per chat', find: 'Search a chat or ticket (e.g. PROJ-A1B2)', chatsTop: (n, t) => `${n} chats. The ${t} dearest below; search to see the rest.`, chatsFound: (n) => `${n} chat${n === 1 ? '' : 's'} found.`, keyTotal: (k, v, n, ov, on) => `${k}: ${v} over ${n} chat${n === 1 ? '' : 's'} about it (its most mentioned ticket).${on ? ` ${on} more only mention it (${ov}, not added).` : ''}`, noChat: 'No chat with that text in this period.', ws: 'Workspace', when: 'When', took: 'Duration', tokens: 'Tokens', agent: 'Agent', cards: 'Tickets mentioned', small: (n, v) => `+ ${n} small chats (${v} in all)`, onlyMention: 'Only mention it:', estimated: ' (estimated)', byProject: 'Cost by project', noPrice: 'no price', unpriced: (n) => `${n} run${n > 1 ? 's' : ''} with no known cost, left out of the sum.`, vs: (p, k, run) => `${p > 0 ? '▲' : p < 0 ? '▼' : '='} ${Math.abs(p)}% vs previous ${k}${run ? ' up to the same point' : ''}`,
-  running: (k) => `Current ${k} highlighted, still running.`, past: 'Chosen period highlighted.',
-  empty: 'Nothing spent in this scope.', loading: 'Reading sessions…', failed: 'Could not read sessions: ', noRates: (c) => `No ${c} rates: amounts in USD.`, periodsN: (n) => `${n} periods`, peak: (d, v) => `Peak: ${d}, ${v}`, chosen: 'current', picked: 'chosen', weekOf: (d) => `Week of ${d}`
+  title: 'Spend', refresh: 'Refresh', refreshing: 'Refreshing', updated: (t) => `Updated at ${t}`, kind: 'View by', period: 'Period', older: 'Previous period', newer: 'Next period',
+  week: 'Week', month: 'Month', weekOf: (d) => `Week of ${d}`, total: (k) => (k === 'week' ? 'Spent this week' : 'Spent this month'),
+  vs: (p, k, run) => `${p > 0 ? '▲' : p < 0 ? '▼' : '='} ${Math.abs(p)}% vs previous ${k}${run ? ' so far' : ''}`, nChats: (n) => `${n} chat${n === 1 ? '' : 's'}`,
+  perDay: () => 'Per day', peak: (d, v) => `Peak: ${d}, ${v}`,
+  byToken: 'By token kind', tokenHint: 'Every call re-reads the whole context, so cache reads are usually the largest part. High cache writes mean context rebuilt from scratch.',
+  kinds: { cacheRead: 'Cache read', cacheWrite: 'Cache write', output: 'Reply (output)', input: 'Fresh input', other: 'No split' }, otherHint: 'other agents, runs without an exact cost and web searches', tokensN: (n) => `${n} tokens`,
+  spendBy: 'Spend by', dims: { bots: 'Bots', chats: 'Chats', workspaces: 'Workspaces', projects: 'Projects' },
+  find: 'Search a chat or ticket (e.g. PROJ-A1B2)', noChat: 'No chat with that text in this period.', keyTotal: (k, v, n) => `${k}: ${v} over ${n} chat${n === 1 ? '' : 's'} about it.`,
+  outside: 'Outside a workspace', noProject: 'No project', noGroup: (d) => `No ${d.toLowerCase()} spent anything this period.`, showAll: (n) => `Show all (${n})`,
+  byPrompt: 'By prompt', inOrder: 'In order', dearest: 'Dearest', withAgents: (v) => `${v} of it in agents`, calls: (n) => `${n} call${n === 1 ? '' : 's'}`,
+  promptHint: 'A prompt costs what answering it took: model calls and the agents it started. Later prompts cost more because the context has grown.',
+  byAgent: 'By agent', self: 'The chat itself', reading: 'Reading the chat…', chatFailed: 'Could not read this chat: ', noTranscript: 'Chat transcript not found on this computer.', claudeOnly: 'Cost per prompt exists for Claude Code chats only.',
+  noPrice: 'no price', estimated: 'estimated', history: 'History', periodsN: (n) => `${n} periods`, last: (n, k) => `Last ${n} ${k}s.`, running: (k) => `The current ${k} is still running.`,
+  empty: 'Nothing spent this period.', loading: 'Reading sessions…', failed: 'Could not read sessions: ', noRates: (c) => `No ${c} rates: amounts in USD.`,
+  seeDiag: 'Why it cost that: decisions, empty runs, where the money went and ideas to save ›',
+  tabs: { spend: 'Spend', diag: 'Diagnostics' }, sections: 'Sections', settings: 'Settings', close: 'Back (Esc)', showLess: 'Show fewer', saving: 'Saving…', saved: 'Saved', saveFailed: 'Could not save',
+  avgDay: (v) => `avg ${v}/day`, top: 'Peak', hot: (i, v, p, n) => `<b>#${i} cost ${v} (${p}% of the chat)</b> over ${n}.`, lgdH: 'height = cost', lgdW: 'width = number of calls', lgdHot: 'dearest', ctxUpTo: (v) => `context up to ${v}`,
+  setPrice: 'Set a price', avgChat: 'Per chat', chatsT: 'Chats', biggest: (v) => `largest: ${v}`, inWs: (n) => `in ${n} workspace${n === 1 ? '' : 's'}`,
+  emptyNotSaved: 'Empty: not saved (it would match every run).', patternOk: 'Valid and saved.', badNumber: 'Invalid number (use 5.42): not saved.',
+  filterWs: (n) => `Filter ${n} workspaces`, sessionsN: (n) => `${n} session${n === 1 ? '' : 's'}`, restore: 'Reset', restoreHint: 'Each button resets only that item.', noWs: 'No workspace with that name.',
+  cats: {},
+  byCall: (n) => `Call by call (${n})`, context: 'context', compacted: 'compacted', capped: 'Only the first 1,500 calls are shown.',
+  scope: 'Showing', allTracked: 'Tracked bots', everything: 'Everything: every workspace and chat', noRuns: 'No runs here this period. Pick the bots in Settings.',
+  cost: 'Cost', costEst: 'Cost (partly estimated)', vsSame: (p, k) => `${p > 0 ? '▲' : p < 0 ? '▼' : '='} ${Math.abs(p)}% vs the previous ${k} at the same point`,
+  vsPrev: (p, k) => `${p > 0 ? '▲' : p < 0 ? '▼' : '='} ${Math.abs(p)}% vs previous ${k}`,
+  runsT: 'Runs', avg: (d, v) => `${d} · ${v} each`, emptyRuns: 'Nothing to do', wasted: (v) => `${v} spent on them`, claudeOnlyShort: 'Claude Code only',
+  perDecision: 'Per decision', decisionsN: (n) => `${n} decision${n === 1 ? '' : 's'}`, noDecisions: 'no decisions',
+  unpriced: (n) => `${n} run${n === 1 ? '' : 's'} without a cost`, unpricedHint: 'Set that agent’s price per 1M tokens in Settings to estimate it.',
+  decisions: 'Logged decisions', noDecisionsHint: 'No decisions logged this period. See the README to make the bot log them.',
+  rejectedBy: 'Rejections by reason', rejectedAll: (n) => `All rejections (${n})`,
+  money: 'Where the money went', paidAgain: (v) => `paid again ${v}`, cacheHit: (p) => `Cache hit rate: ${p}%.`,
+  moneyHint: 'Exact: each Claude Code run’s cost split over what its context held. Paid again is what blocks cost after the call that brought them in.',
+  noBreakdown: 'No breakdown here: only Claude Code runs with their transcript on this machine have one.',
+  ideas: 'To save', ideaSub: (e, v) => `${e} effort · costs ${v} now`, ideasHint: 'Savings are rough estimates to rank where to look; the costs are exact.', noIdeas: 'Nothing worth changing in this period.',
+  didItWork: 'Did it work?', notesHint: 'Note each change you make. Cost per run in the 3 days before and after is compared, for what is shown above.',
+  notePlaceholder: 'What did you change?', addNote: 'Add', noteSub: (d, a, b) => `${d} · runs ${a} / ${b}`, remove: 'Remove', noNotes: 'No notes yet.',
+  replayHint: 'A run call by call: open its chat in Spend.', warnings: 'Warnings',
+  trackWhat: 'Tracked bots', trackHint: 'Counted in Diagnostics when it shows "Tracked bots". By default, your Orca bots (~/.orca/bots).',
+  currency: 'Currency', manualRate: (c) => `Fixed rate (${c} per 1 USD)`, manualHint: 'Empty = the day’s rate.',
+  currencyHint: 'Except for USD, daily rates come from the European Central Bank via frankfurter.dev: only the currency code and dates are sent. Each run uses its own day’s rate.',
+  agentsPrices: 'Agents and prices', pricesHint: 'Untick an agent to leave it out. Price in USD per 1M tokens, used when there is no exact cost: Orca only gives total tokens, so it is a rough estimate.',
+  perMillion: 'USD / 1M', exact: 'exact', emptyPattern: 'Reply that means "nothing to do"', emptyHint: 'A regex matched, case-insensitive, against the start of a Claude Code session’s final reply.',
+  badRegex: 'Invalid regex: not saved.', resetPattern: 'Reset the regex', resetTracked: 'Back to the bots default'
 }
 const locale = pt ? 'pt-BR' : undefined
 const $ = (id) => document.getElementById(id)
-for (const k of ['title', 'refresh']) $(k).textContent = L[k]
-for (const k of ['scope', 'kind', 'period', 'settings', 'trend', 'currency']) $('l-' + k).textContent = L[k]
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+// Phosphor icons (regular), drawn in the text colour
+const PH = {"chart-bar":"<path d=\"M224,200h-8V40a8,8,0,0,0-8-8H152a8,8,0,0,0-8,8V80H96a8,8,0,0,0-8,8v40H48a8,8,0,0,0-8,8v64H32a8,8,0,0,0,0,16H224a8,8,0,0,0,0-16ZM160,48h40V200H160ZM104,96h40V200H104ZM56,144H88v56H56Z\"/>","stethoscope":"<path d=\"M220,160a12,12,0,1,1-12-12A12,12,0,0,1,220,160Zm-4.55,39.29A48.08,48.08,0,0,1,168,240H144a48.05,48.05,0,0,1-48-48V151.49A64,64,0,0,1,40,88V40a8,8,0,0,1,8-8H72a8,8,0,0,1,0,16H56V88a48,48,0,0,0,48.64,48c26.11-.34,47.36-22.25,47.36-48.83V48H136a8,8,0,0,1,0-16h24a8,8,0,0,1,8,8V87.17c0,32.84-24.53,60.29-56,64.31V192a32,32,0,0,0,32,32h24a32.06,32.06,0,0,0,31.22-25,40,40,0,1,1,16.23.27ZM232,160a24,24,0,1,0-24,24A24,24,0,0,0,232,160Z\"/>","gear-six":"<path d=\"M128,80a48,48,0,1,0,48,48A48.05,48.05,0,0,0,128,80Zm0,80a32,32,0,1,1,32-32A32,32,0,0,1,128,160Zm109.94-52.79a8,8,0,0,0-3.89-5.4l-29.83-17-.12-33.62a8,8,0,0,0-2.83-6.08,111.91,111.91,0,0,0-36.72-20.67,8,8,0,0,0-6.46.59L128,41.85,97.88,25a8,8,0,0,0-6.47-.6A112.1,112.1,0,0,0,54.73,45.15a8,8,0,0,0-2.83,6.07l-.15,33.65-29.83,17a8,8,0,0,0-3.89,5.4,106.47,106.47,0,0,0,0,41.56,8,8,0,0,0,3.89,5.4l29.83,17,.12,33.62a8,8,0,0,0,2.83,6.08,111.91,111.91,0,0,0,36.72,20.67,8,8,0,0,0,6.46-.59L128,214.15,158.12,231a7.91,7.91,0,0,0,3.9,1,8.09,8.09,0,0,0,2.57-.42,112.1,112.1,0,0,0,36.68-20.73,8,8,0,0,0,2.83-6.07l.15-33.65,29.83-17a8,8,0,0,0,3.89-5.4A106.47,106.47,0,0,0,237.94,107.21Zm-15,34.91-28.57,16.25a8,8,0,0,0-3,3c-.58,1-1.19,2.06-1.81,3.06a7.94,7.94,0,0,0-1.22,4.21l-.15,32.25a95.89,95.89,0,0,1-25.37,14.3L134,199.13a8,8,0,0,0-3.91-1h-.19c-1.21,0-2.43,0-3.64,0a8.08,8.08,0,0,0-4.1,1l-28.84,16.1A96,96,0,0,1,67.88,201l-.11-32.2a8,8,0,0,0-1.22-4.22c-.62-1-1.23-2-1.8-3.06a8.09,8.09,0,0,0-3-3.06l-28.6-16.29a90.49,90.49,0,0,1,0-28.26L61.67,97.63a8,8,0,0,0,3-3c.58-1,1.19-2.06,1.81-3.06a7.94,7.94,0,0,0,1.22-4.21l.15-32.25a95.89,95.89,0,0,1,25.37-14.3L122,56.87a8,8,0,0,0,4.1,1c1.21,0,2.43,0,3.64,0a8.08,8.08,0,0,0,4.1-1l28.84-16.1A96,96,0,0,1,188.12,55l.11,32.2a8,8,0,0,0,1.22,4.22c.62,1,1.23,2,1.8,3.06a8.09,8.09,0,0,0,3,3.06l28.6,16.29A90.49,90.49,0,0,1,222.9,142.12Z\"/>","arrows-clockwise":"<path d=\"M224,48V96a8,8,0,0,1-8,8H168a8,8,0,0,1,0-16h28.69L182.06,73.37a79.56,79.56,0,0,0-56.13-23.43h-.45A79.52,79.52,0,0,0,69.59,72.71,8,8,0,0,1,58.41,61.27a96,96,0,0,1,135,.79L208,76.69V48a8,8,0,0,1,16,0ZM186.41,183.29a80,80,0,0,1-112.47-.66L59.31,168H88a8,8,0,0,0,0-16H40a8,8,0,0,0-8,8v48a8,8,0,0,0,16,0V179.31l14.63,14.63A95.43,95.43,0,0,0,130,222.06h.53a95.36,95.36,0,0,0,67.07-27.33,8,8,0,0,0-11.18-11.44Z\"/>","calendar-dots":"<path d=\"M208,32H184V24a8,8,0,0,0-16,0v8H88V24a8,8,0,0,0-16,0v8H48A16,16,0,0,0,32,48V208a16,16,0,0,0,16,16H208a16,16,0,0,0,16-16V48A16,16,0,0,0,208,32ZM72,48v8a8,8,0,0,0,16,0V48h80v8a8,8,0,0,0,16,0V48h24V80H48V48ZM208,208H48V96H208V208Zm-68-76a12,12,0,1,1-12-12A12,12,0,0,1,140,132Zm44,0a12,12,0,1,1-12-12A12,12,0,0,1,184,132ZM96,172a12,12,0,1,1-12-12A12,12,0,0,1,96,172Zm44,0a12,12,0,1,1-12-12A12,12,0,0,1,140,172Zm44,0a12,12,0,1,1-12-12A12,12,0,0,1,184,172Z\"/>","coins":"<path d=\"M184,89.57V84c0-25.08-37.83-44-88-44S8,58.92,8,84v40c0,20.89,26.25,37.49,64,42.46V172c0,25.08,37.83,44,88,44s88-18.92,88-44V132C248,111.3,222.58,94.68,184,89.57ZM232,132c0,13.22-30.79,28-72,28-3.73,0-7.43-.13-11.08-.37C170.49,151.77,184,139,184,124V105.74C213.87,110.19,232,122.27,232,132ZM72,150.25V126.46A183.74,183.74,0,0,0,96,128a183.74,183.74,0,0,0,24-1.54v23.79A163,163,0,0,1,96,152,163,163,0,0,1,72,150.25Zm96-40.32V124c0,8.39-12.41,17.4-32,22.87V123.5C148.91,120.37,159.84,115.71,168,109.93ZM96,56c41.21,0,72,14.78,72,28s-30.79,28-72,28S24,97.22,24,84,54.79,56,96,56ZM24,124V109.93c8.16,5.78,19.09,10.44,32,13.57v23.37C36.41,141.4,24,132.39,24,124Zm64,48v-4.17c2.63.1,5.29.17,8,.17,3.88,0,7.67-.13,11.39-.35A121.92,121.92,0,0,0,120,171.41v23.46C100.41,189.4,88,180.39,88,172Zm48,26.25V174.4a179.48,179.48,0,0,0,24,1.6,183.74,183.74,0,0,0,24-1.54v23.79a165.45,165.45,0,0,1-48,0Zm64-3.38V171.5c12.91-3.13,23.84-7.79,32-13.57V172C232,180.39,219.59,189.4,200,194.87Z\"/>","chat-circle-dots":"<path d=\"M140,128a12,12,0,1,1-12-12A12,12,0,0,1,140,128ZM84,116a12,12,0,1,0,12,12A12,12,0,0,0,84,116Zm88,0a12,12,0,1,0,12,12A12,12,0,0,0,172,116Zm60,12A104,104,0,0,1,79.12,219.82L45.07,231.17a16,16,0,0,1-20.24-20.24l11.35-34.05A104,104,0,1,1,232,128Zm-16,0A88,88,0,1,0,51.81,172.06a8,8,0,0,1,.66,6.54L40,216,77.4,203.53a7.85,7.85,0,0,1,2.53-.42,8,8,0,0,1,4,1.08A88,88,0,0,0,216,128Z\"/>","chart-line-up":"<path d=\"M232,208a8,8,0,0,1-8,8H32a8,8,0,0,1-8-8V48a8,8,0,0,1,16,0V156.69l50.34-50.35a8,8,0,0,1,11.32,0L128,132.69,180.69,80H160a8,8,0,0,1,0-16h40a8,8,0,0,1,8,8v40a8,8,0,0,1-16,0V91.31l-58.34,58.35a8,8,0,0,1-11.32,0L96,123.31l-56,56V200H224A8,8,0,0,1,232,208Z\"/>","stack":"<path d=\"M230.91,172A8,8,0,0,1,228,182.91l-96,56a8,8,0,0,1-8.06,0l-96-56A8,8,0,0,1,36,169.09l92,53.65,92-53.65A8,8,0,0,1,230.91,172ZM220,121.09l-92,53.65L36,121.09A8,8,0,0,0,28,134.91l96,56a8,8,0,0,0,8.06,0l96-56A8,8,0,1,0,220,121.09ZM24,80a8,8,0,0,1,4-6.91l96-56a8,8,0,0,1,8.06,0l96,56a8,8,0,0,1,0,13.82l-96,56a8,8,0,0,1-8.06,0l-96-56A8,8,0,0,1,24,80Zm23.88,0L128,126.74,208.12,80,128,33.26Z\"/>","robot":"<path d=\"M200,48H136V16a8,8,0,0,0-16,0V48H56A32,32,0,0,0,24,80V192a32,32,0,0,0,32,32H200a32,32,0,0,0,32-32V80A32,32,0,0,0,200,48Zm16,144a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V80A16,16,0,0,1,56,64H200a16,16,0,0,1,16,16Zm-52-56H92a28,28,0,0,0,0,56h72a28,28,0,0,0,0-56Zm-24,16v24H116V152ZM80,164a12,12,0,0,1,12-12h8v24H92A12,12,0,0,1,80,164Zm84,12h-8V152h8a12,12,0,0,1,0,24ZM72,108a12,12,0,1,1,12,12A12,12,0,0,1,72,108Zm88,0a12,12,0,1,1,12,12A12,12,0,0,1,160,108Z\"/>","folders":"<path d=\"M224,64H154.67L126.93,43.2a16.12,16.12,0,0,0-9.6-3.2H72A16,16,0,0,0,56,56V72H40A16,16,0,0,0,24,88V200a16,16,0,0,0,16,16H192.89A15.13,15.13,0,0,0,208,200.89V184h16.89A15.13,15.13,0,0,0,240,168.89V80A16,16,0,0,0,224,64ZM192,200H40V88H85.33l29.87,22.4A8,8,0,0,0,120,112h72Zm32-32H208V112a16,16,0,0,0-16-16H122.67L94.93,75.2a16.12,16.12,0,0,0-9.6-3.2H72V56h45.33L147.2,78.4A8,8,0,0,0,152,80h72Z\"/>","kanban":"<path d=\"M216,48H40a8,8,0,0,0-8,8V208a16,16,0,0,0,16,16H88a16,16,0,0,0,16-16V160h48v16a16,16,0,0,0,16,16h40a16,16,0,0,0,16-16V56A8,8,0,0,0,216,48ZM88,208H48V128H88Zm0-96H48V64H88Zm64,32H104V64h48Zm56,32H168V128h40Zm0-64H168V64h40Z\"/>","chat-text":"<path d=\"M216,48H40A16,16,0,0,0,24,64V224a15.85,15.85,0,0,0,9.24,14.5A16.13,16.13,0,0,0,40,240a15.89,15.89,0,0,0,10.25-3.78l.09-.07L83,208H216a16,16,0,0,0,16-16V64A16,16,0,0,0,216,48ZM40,224h0ZM216,192H80a8,8,0,0,0-5.23,1.95L40,224V64H216ZM88,112a8,8,0,0,1,8-8h64a8,8,0,0,1,0,16H96A8,8,0,0,1,88,112Zm0,32a8,8,0,0,1,8-8h64a8,8,0,1,1,0,16H96A8,8,0,0,1,88,144Z\"/>","lightning":"<path d=\"M215.79,118.17a8,8,0,0,0-5-5.66L153.18,90.9l14.66-73.33a8,8,0,0,0-13.69-7l-112,120a8,8,0,0,0,3,13l57.63,21.61L88.16,238.43a8,8,0,0,0,13.69,7l112-120A8,8,0,0,0,215.79,118.17ZM109.37,214l10.47-52.38a8,8,0,0,0-5-9.06L62,132.71l84.62-90.66L136.16,94.43a8,8,0,0,0,5,9.06l52.8,19.8Z\"/>","info":"<path d=\"M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Zm16-40a8,8,0,0,1-8,8,16,16,0,0,1-16-16V128a8,8,0,0,1,0-16,16,16,0,0,1,16,16v40A8,8,0,0,1,144,176ZM112,84a12,12,0,1,1,12,12A12,12,0,0,1,112,84Z\"/>","lightbulb":"<path d=\"M176,232a8,8,0,0,1-8,8H88a8,8,0,0,1,0-16h80A8,8,0,0,1,176,232Zm40-128a87.55,87.55,0,0,1-33.64,69.21A16.24,16.24,0,0,0,176,186v6a16,16,0,0,1-16,16H96a16,16,0,0,1-16-16v-6a16,16,0,0,0-6.23-12.66A87.59,87.59,0,0,1,40,104.49C39.74,56.83,78.26,17.14,125.88,16A88,88,0,0,1,216,104Zm-16,0a72,72,0,0,0-73.74-72c-39,.92-70.47,33.39-70.26,72.39a71.65,71.65,0,0,0,27.64,56.3A32,32,0,0,1,96,186v6h64v-6a32.15,32.15,0,0,1,12.47-25.35A71.65,71.65,0,0,0,200,104Zm-16.11-9.34a57.6,57.6,0,0,0-46.56-46.55,8,8,0,0,0-2.66,15.78c16.57,2.79,30.63,16.85,33.44,33.45A8,8,0,0,0,176,104a9,9,0,0,0,1.35-.11A8,8,0,0,0,183.89,94.66Z\"/>","gavel":"<path d=\"M243.32,116.69l-16-16a16,16,0,0,0-20.84-1.53L156.84,49.52a16,16,0,0,0-1.52-20.84l-16-16a16,16,0,0,0-22.63,0l-64,64a16,16,0,0,0,0,22.63l16,16a16,16,0,0,0,20.83,1.52L96.69,124,31.31,189.38A25,25,0,0,0,66.63,224.7L132,159.32l7.17,7.16a16,16,0,0,0,1.52,20.84l16,16a16,16,0,0,0,22.63,0l64-64A16,16,0,0,0,243.32,116.69ZM80,104,64,88l64-64,16,16ZM55.32,213.38a9,9,0,0,1-12.69,0,9,9,0,0,1,0-12.68L108,135.32,120.69,148ZM101,105.66,145.66,61,195,110.34,150.35,155ZM168,192l-16-16,4-4h0l56-56h0l4-4,16,16Z\"/>","note-pencil":"<path d=\"M229.66,58.34l-32-32a8,8,0,0,0-11.32,0l-96,96A8,8,0,0,0,88,128v32a8,8,0,0,0,8,8h32a8,8,0,0,0,5.66-2.34l96-96A8,8,0,0,0,229.66,58.34ZM124.69,152H104V131.31l64-64L188.69,88ZM200,76.69,179.31,56,192,43.31,212.69,64ZM224,128v80a16,16,0,0,1-16,16H48a16,16,0,0,1-16-16V48A16,16,0,0,1,48,32h80a8,8,0,0,1,0,16H48V208H208V128a8,8,0,0,1,16,0Z\"/>","hourglass-medium":"<path d=\"M200,75.64V40a16,16,0,0,0-16-16H72A16,16,0,0,0,56,40V76a16.07,16.07,0,0,0,6.4,12.8L114.67,128,62.4,167.2A16.07,16.07,0,0,0,56,180v36a16,16,0,0,0,16,16H184a16,16,0,0,0,16-16V180.36a16.09,16.09,0,0,0-6.35-12.77L141.27,128l52.38-39.6A16.05,16.05,0,0,0,200,75.64ZM72,40H184V75.64L178.23,80H77.33L72,76Zm56,78L98.67,96h58.4Zm56,98H72V180l48-36v24a8,8,0,0,0,16,0V144.08l48,36.28Z\"/>","warning":"<path d=\"M236.8,188.09,149.35,36.22h0a24.76,24.76,0,0,0-42.7,0L19.2,188.09a23.51,23.51,0,0,0,0,23.72A24.35,24.35,0,0,0,40.55,224h174.9a24.35,24.35,0,0,0,21.33-12.19A23.51,23.51,0,0,0,236.8,188.09ZM222.93,203.8a8.5,8.5,0,0,1-7.48,4.2H40.55a8.5,8.5,0,0,1-7.48-4.2,7.59,7.59,0,0,1,0-7.72L120.52,44.21a8.75,8.75,0,0,1,15,0l87.45,151.87A7.59,7.59,0,0,1,222.93,203.8ZM120,144V104a8,8,0,0,1,16,0v40a8,8,0,0,1-16,0Zm20,36a12,12,0,1,1-12-12A12,12,0,0,1,140,180Z\"/>","tree-structure":"<path d=\"M160,112h48a16,16,0,0,0,16-16V48a16,16,0,0,0-16-16H160a16,16,0,0,0-16,16V64H128a24,24,0,0,0-24,24v32H72v-8A16,16,0,0,0,56,96H24A16,16,0,0,0,8,112v32a16,16,0,0,0,16,16H56a16,16,0,0,0,16-16v-8h32v32a24,24,0,0,0,24,24h16v16a16,16,0,0,0,16,16h48a16,16,0,0,0,16-16V160a16,16,0,0,0-16-16H160a16,16,0,0,0-16,16v16H128a8,8,0,0,1-8-8V88a8,8,0,0,1,8-8h16V96A16,16,0,0,0,160,112ZM56,144H24V112H56v32Zm104,16h48v48H160Zm0-112h48V96H160Z\"/>","terminal-window":"<path d=\"M128,128a8,8,0,0,1-3,6.25l-40,32a8,8,0,1,1-10-12.5L107.19,128,75,102.25a8,8,0,1,1,10-12.5l40,32A8,8,0,0,1,128,128Zm48,24H136a8,8,0,0,0,0,16h40a8,8,0,0,0,0-16Zm56-96V200a16,16,0,0,1-16,16H40a16,16,0,0,1-16-16V56A16,16,0,0,1,40,40H216A16,16,0,0,1,232,56ZM216,200V56H40V200H216Z\"/>","caret-left":"<path d=\"M165.66,202.34a8,8,0,0,1-11.32,11.32l-80-80a8,8,0,0,1,0-11.32l80-80a8,8,0,0,1,11.32,11.32L91.31,128Z\"/>","caret-right":"<path d=\"M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z\"/>"}
+const ic = (n, s = 15) => `<svg class="ph" width="${s}" height="${s}" viewBox="0 0 256 256" aria-hidden="true">${PH[n]}</svg>`
+$('brand').innerHTML = `<i>${ic('coins', 13)}</i>Bot spend`
+$('refresh').innerHTML = ic('arrows-clockwise')
+$('openSettings').firstElementChild.outerHTML = ic('gear-six')
+$('older').innerHTML = ic('caret-left')
+$('newer').innerHTML = ic('caret-right')
+$('refresh').setAttribute('aria-label', L.refresh)
+$('refresh').title = L.refresh
+$('period').setAttribute('aria-label', L.period)
+$('older').setAttribute('aria-label', L.older)
+$('newer').setAttribute('aria-label', L.newer)
+$('kind').setAttribute('aria-label', L.kind)
+$('tabs').setAttribute('aria-label', L.sections)
+$('scope').setAttribute('aria-label', L.scope)
+$('settingsLbl').textContent = L.settings
+$('openSettings').title = L.settings
+$('close').setAttribute('aria-label', L.close)
+$('close').title = L.close
+$('crumb').innerHTML = `<button type="button" class="link" id="back"></button> / <b>${L.settings}</b>`
+$('crumb').style.marginLeft = '-8px'
+const catName = (c) => L.cats[c] || c
 
-const FILTERS = 'charts.filters'
+// Week/month, period and history length are shared by the Spend and Diagnostics tabs; `scope` is
+// what Diagnostics shows ('all' tracked bots, 'everything' or a workspace id). Spend always shows everything.
+const FILTERS = 'filters'
+const VIEW = 'charts.view'
 let f = { scope: 'all', kind: 'week', period: null, n: 8 }
-let last = null
+let view = { tab: 'spend', dim: 'bots', order: 'order', back: 'spend' }
+let last = null // Spend data
+let lastDiag = null // Diagnostics data, also what Settings lists
+const current = () => (view.tab === 'spend' ? last : lastDiag)
+// Data drawn under the filters it was asked with: the other tab's numbers never show under new labels.
+const fits = (d) => !!d && (view.tab === 'settings' || (d.asked === f.kind && (!f.period || d.period === f.period)))
+const scrollMem = {} // tab -> where the reader left it
+let focusAfter = null // a selector to focus once the next answer is drawn
+let wsQuery = ''
+const moneyOf = (cur) => (n) => n.toLocaleString(locale, { style: 'currency', currency: cur, maximumFractionDigits: n >= 1000 ? 0 : 2 })
 let chatQuery = ''
-const TOP_CHATS = 10
+const open = new Set() // expanded rows, kept across redraws
+const prompts = new Map() // chat id -> Promise of its prompt split
+const agents = new Map()
+const TOP = 10
+const fullRows = new Set() // prompt rows opened to their whole text
+const shown = new Set() // lists the reader asked to see in full
+const got = new Map() // chat id -> [prompts, agents] already read, drawn at once on a redraw
+const stale = new Set() // chats read before the last refresh: drawn, then read again
+const reveal = (ul, n) => ul.children[n]?.querySelector('button')?.focus({ preventScroll: true })
 
 const date = (key, o) => new Date((key.length === 7 ? key + '-01' : key) + 'T12:00:00').toLocaleDateString(locale, o)
-const periodLabel = (key, kind) => (kind === 'week' ? L.weekOf(date(key, { day: '2-digit', month: '2-digit', year: 'numeric' })) : date(key, { month: 'long', year: 'numeric' }))
-const options = (sel, list, value) => { sel.replaceChildren(...list.map(([v, t]) => Object.assign(document.createElement('option'), { value: v, textContent: t, selected: v === value }))) }
+const periodLabel = (key, kind) => (kind === 'week' ? L.weekOf(date(key, { day: '2-digit', month: '2-digit' })) : date(key, { month: 'long', year: 'numeric' }))
+const compact = (n) => n.toLocaleString(locale, { notation: 'compact', maximumFractionDigits: 1 })
+const chev = '<svg class="chev" width="8" height="12" viewBox="0 0 8 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 1.5 6.5 6 2 10.5"/></svg>'
+
+function segmented(box, items, value, onPick) {
+  box.replaceChildren(...items.map(([v, t]) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', textContent: t })
+    b.setAttribute('aria-pressed', String(v === value))
+    b.onclick = () => onPick(v)
+    return b
+  }))
+}
+
+const caret = '<svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 3.5 3 3 3-3"/></svg>'
+const tick = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 6.5 2.5 2.5L10 3"/></svg>'
+/** Turns a button into a dropdown: shows the chosen item and opens a list drawn by the panel. */
+function dropdown(btn, items, value, onPick, label) {
+  const cur = items.find(([v]) => v === value)
+  btn.innerHTML = `<span class="ddv">${esc(cur ? cur[1] : '…')}</span>${caret}`
+  btn.setAttribute('aria-haspopup', 'listbox')
+  btn.setAttribute('aria-expanded', 'false')
+  if (label) btn.setAttribute('aria-label', `${label}: ${cur ? cur[1] : '…'}`)
+  btn.onclick = () => (menu?.btn === btn ? closeMenu(true) : openMenu(btn, items, value, onPick))
+}
+let menu = null
+function closeMenu(refocus) {
+  if (!menu) return
+  const { ul, btn } = menu
+  menu = null
+  ul.remove()
+  btn.setAttribute('aria-expanded', 'false')
+  if (refocus && btn.isConnected) btn.focus({ preventScroll: true })
+}
+function openMenu(btn, items, value, onPick) {
+  closeMenu()
+  const ul = Object.assign(document.createElement('ul'), { className: 'menu', tabIndex: -1 })
+  ul.setAttribute('role', 'listbox')
+  ul.setAttribute('aria-label', btn.getAttribute('aria-label') || '')
+  let at = Math.max(0, items.findIndex(([v]) => v === value))
+  const pick = (i) => { closeMenu(true); if (items[i][0] !== value) onPick(items[i][0]) }
+  items.forEach(([v, t], i) => {
+    const li = document.createElement('li')
+    li.id = 'opt' + i
+    li.setAttribute('role', 'option')
+    li.setAttribute('aria-selected', String(v === value))
+    li.innerHTML = `${tick}<span>${esc(t)}</span>`
+    li.onclick = () => pick(i)
+    li.onmousemove = () => mark(i)
+    ul.append(li)
+  })
+  const mark = (i) => {
+    at = (i + items.length) % items.length
+    for (const li of ul.children) li.classList.toggle('on', li.id === 'opt' + at)
+    ul.setAttribute('aria-activedescendant', 'opt' + at)
+    ul.children[at].scrollIntoView({ block: 'nearest' })
+  }
+  ul.onkeydown = (e) => {
+    const k = e.key
+    if (k === 'ArrowDown' || k === 'ArrowUp' || k === 'Home' || k === 'End') mark(k === 'Home' ? 0 : k === 'End' ? items.length - 1 : at + (k === 'ArrowDown' ? 1 : -1))
+    else if (k === 'Enter' || k === ' ') pick(at)
+    else if (k === 'Escape') closeMenu(true)
+    else if (k === 'Tab') { closeMenu(); return }
+    else if (k.length === 1) { const i = items.findIndex(([, t], j) => j > at && t.toLowerCase().startsWith(k.toLowerCase())); const w = i < 0 ? items.findIndex(([, t]) => t.toLowerCase().startsWith(k.toLowerCase())) : i; if (w >= 0) mark(w) }
+    else return
+    e.preventDefault()
+  }
+  document.body.append(ul)
+  // Under the button, or above it when there is more room there; never past the panel's edges.
+  const r = btn.getBoundingClientRect()
+  const below = innerHeight - r.bottom - 12, above = r.top - 56
+  const up = below < 160 && above > below
+  ul.style.minWidth = r.width + 'px'
+  ul.style.maxHeight = Math.max(120, Math.min(320, up ? above : below)) + 'px'
+  ul.style.left = Math.max(8, Math.min(r.left, innerWidth - ul.offsetWidth - 8)) + scrollX + 'px'
+  ul.style.top = (up ? r.top - ul.offsetHeight - 4 : r.bottom + 4) + scrollY + 'px'
+  menu = { ul, btn }
+  btn.setAttribute('aria-expanded', 'true')
+  mark(at)
+  ul.focus({ preventScroll: true })
+}
+document.addEventListener('pointerdown', (e) => { if (menu && !menu.ul.contains(e.target) && !menu.btn.contains(e.target)) closeMenu() }, true)
+window.addEventListener('resize', () => closeMenu())
 
 const ns = 'http://www.w3.org/2000/svg'
 const el = (tag, attrs, text) => { const e = document.createElementNS(ns, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e }
-// Columns drawn at the panel's real width in pixels, so text stays 10px at any width: at most 18px
-// wide, 3px rounded top, square on the baseline; values only where they matter. An inset on both
-// sides keeps the first and last labels inside the panel.
-function columns(points, { label, full, strong, valueAt, every = 1, height = 120 }, money, short) {
-  const W = Math.max(200, $('out').clientWidth), inset = 20, top = 16, base = height - 18
+// Columns drawn at the card's real width in pixels so text stays 10px: at most 18px wide, rounded
+// top, square on the baseline; values only where they matter.
+function columns(width, points, { label, full, strong, valueAt, every = 1, height = 128 }, money, short) {
+  const W = Math.max(200, width), inset = 14, top = 18, base = height - 18
   const max = Math.max(...points.map((p) => p.value), 0) || 1
   const svg = el('svg', { width: W, height, viewBox: `0 0 ${W} ${height}`, role: 'img' })
-  svg.append(el('line', { x1: 0, x2: W, y1: base + 0.5, y2: base + 0.5, stroke: 'var(--line)' }))
-  const slot = (W - inset * 2) / points.length, bw = Math.min(18, slot * 0.62)
+  svg.append(el('line', { x1: 0, x2: W, y1: base + 0.5, y2: base + 0.5, stroke: 'var(--sep)' }))
+  const slot = (W - inset * 2) / points.length, bw = Math.min(18, slot * 0.6)
   points.forEach((p, i) => {
     const cx = inset + i * slot + slot / 2, x = cx - bw / 2, h = (p.value / max) * (base - top), y = base - h
     if (p.value > 0) {
-      const r = Math.min(3, h)
-      const bar = el('path', { d: `M${x},${base}V${y + r}Q${x},${y} ${x + r},${y}H${x + bw - r}Q${x + bw},${y} ${x + bw},${y + r}V${base}Z`, fill: strong(i) ? 'var(--series)' : 'var(--series-soft)' })
+      const r = Math.min(4, h)
+      const bar = el('path', { d: `M${x},${base}V${y + r}Q${x},${y} ${x + r},${y}H${x + bw - r}Q${x + bw},${y} ${x + bw},${y + r}V${base}Z`, fill: strong(i) ? 'var(--blue)' : 'var(--blue-soft)' })
       bar.append(el('title', {}, `${full(p.key)}: ${money(p.value)}`))
       svg.append(bar)
-      if (valueAt(i)) svg.append(el('text', { x: cx, y: y - 4, 'text-anchor': 'middle', class: 'val' }, short(p.value)))
+      if (valueAt(i)) svg.append(el('text', { x: cx, y: y - 5, 'text-anchor': 'middle', class: 'val' }, short(p.value)))
     }
     if (i % every === 0 || i === points.length - 1) svg.append(el('text', { x: cx, y: height - 3, 'text-anchor': 'middle' }, label(p.key)))
   })
+  svg.setAttribute('aria-label', points.map((p) => `${full(p.key)}: ${money(p.value)}`).join('; '))
   return svg
 }
-// Horizontal bars for a ranking (bot or workspace).
-function rows(items, money) {
-  const max = Math.max(...items.map((i) => i.value), 0) || 1
-  const box = document.createElement('div')
-  box.className = 'bars'
-  box.innerHTML = items.map((i) => `<span title="${esc(i.full)}">${esc(i.label)}</span><div class="track">${i.value > 0 ? `<div class="fill" style="width:${Math.max(1, Math.round((i.value / max) * 100))}%"></div>` : ''}</div><span class="num">${i.num ?? money(i.value)}</span>`).join('')
-  return box
-}
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
 
-function render(d) {
+const smooth = (p) => p.map(([x, y], i) => (i ? `C${(p[i - 1][0] + x) / 2},${p[i - 1][1]} ${(p[i - 1][0] + x) / 2},${y} ${x},${y}` : `M${x},${y}`)).join(' ')
+const today = () => new Date().toLocaleDateString('sv')
+// A week as cubes: CSS 3D, so it stays crisp at any zoom. Height is the value; the label carries it exactly.
+function cubes(width, points, avg, { label, full }, money, short) {
+  const H = 118, slot = (width - 60) / Math.max(1, points.length - 1), max = Math.max(...points.map((p) => p.value), 0) || 1, now = today()
+  const stage = document.createElement('div')
+  stage.className = 'stage'
+  stage.setAttribute('role', 'img')
+  stage.setAttribute('aria-label', points.map((p) => `${full(p.key)}: ${money(p.value)}`).join('; '))
+  const a = avg / max * H
+  stage.innerHTML = `<div class="world">${avg > 0 ? `<div class="avg" style="bottom:${a}px"></div>` : ''}${points.map((p, i) => {
+    const ghost = p.key > now, h = ghost ? 26 : Math.max(4, (p.value / max) * H)
+    return `<div class="cube${ghost ? ' ghost' : ''}" style="left:${4 + i * slot}px;height:${h}px;animation-delay:${100 + i * 60}ms"><i class="f bk"></i><i class="f rt"></i><i class="f fr"></i><i class="f tp" style="transform:rotateX(90deg) translateZ(${h / 2}px)"></i>${!ghost && p.value > 0 ? `<span class="vl num">${short(p.value)}</span>` : ''}<span class="dl">${label(p.key)}</span></div>`
+  }).join('')}</div>${avg > 0 ? `<span class="avgl num" style="bottom:${34 + a + 6}px">${L.avgDay(short(avg))}</span>` : ''}`
+  return stage
+}
+// History as a line: the running period dashed, its peak named.
+function line(width, points, cur, running, { label, full, every }, money, short) {
+  const W = Math.max(200, width), H = 150, inset = 16, top = 34, base = H - 20
+  const max = (Math.max(...points.map((p) => p.value), 0) || 1) * 1.05
+  const X = (i) => (points.length < 2 ? W / 2 : inset + (i * (W - inset * 2)) / (points.length - 1)), Y = (v) => base - (v / max) * (base - top)
+  const pts = points.map((p, i) => [X(i), Y(p.value)])
+  const cut = running && cur === points.length - 1 && cur > 0 ? cur : pts.length - 1
+  const peak = points.reduce((m, p, i) => (p.value > points[m].value ? i : m), 0)
+  const svg = el('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': points.map((p) => `${full(p.key)}: ${money(p.value)}`).join('; ') })
+  svg.append(el('line', { x1: 0, x2: W, y1: base + 0.5, y2: base + 0.5, class: 'gl' }))
+  svg.append(el('path', { d: smooth(pts) + ` L${pts.at(-1)[0]},${base} L${pts[0][0]},${base} Z`, fill: 'var(--blue)', 'fill-opacity': '.08', class: 'har' }))
+  svg.append(el('path', { d: smooth(pts.slice(0, cut + 1)), fill: 'none', stroke: 'var(--blue)', 'stroke-width': 2, 'stroke-linecap': 'round', class: 'hln' }))
+  if (cut < pts.length - 1) svg.append(el('path', { d: smooth(pts.slice(cut)), fill: 'none', stroke: 'var(--blue)', 'stroke-width': 2, 'stroke-dasharray': '4 5', 'stroke-linecap': 'round', class: 'har' }))
+  if (points[peak].value > 0) {
+    const t = `${L.top} · ${short(points[peak].value)}`, tw = t.length * 6.4 + 18, [px, py] = pts[peak]
+    const g = el('g', { class: 'pk' })
+    g.append(el('circle', { cx: px, cy: py, r: 4.5, fill: 'var(--card)', stroke: 'var(--blue)', 'stroke-width': 2 }))
+    const bx = Math.max(0, Math.min(W - tw, px - tw / 2))
+    g.append(el('rect', { x: bx, y: py - 34, width: tw, height: 24, rx: 12, class: 'tipbg' }), el('text', { x: bx + tw / 2, y: py - 18, 'text-anchor': 'middle', class: 'tip' }, t))
+    svg.append(g)
+  }
+  if (cur >= 0 && cur !== peak) svg.append(el('circle', { cx: pts[cur][0], cy: pts[cur][1], r: 4, fill: 'var(--blue)', stroke: 'var(--card)', 'stroke-width': 2 }))
+  points.forEach((p, i) => { if (i % every === 0 || i === points.length - 1) svg.append(el('text', { x: X(i), y: H - 4, 'text-anchor': 'middle', class: i === cur ? 'cur' : '' }, label(p.key))) })
+  return svg
+}
+// One chat's prompts: width is the number of calls, height the cost; the dearest in the accent.
+function promptChart(width, items, hot, k, money, short) {
+  const W = Math.max(200, width), H = 140, base = H - 18, top = 18, gap = items.length > 40 ? 1 : 2
+  const calls = items.reduce((t, x) => t + Math.max(1, x.calls), 0)
+  const raw = items.map((x) => Math.max(3, (Math.max(1, x.calls) / calls) * (W - gap * (items.length - 1))))
+  const fit = (W - gap * (items.length - 1)) / raw.reduce((t, w) => t + w, 0)
+  const max = Math.max(...items.map((x) => x.usd), 0) || 1
+  const svg = el('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', class: 'pchart', 'aria-label': items.map((x) => `#${x.i + 1}: ${money(x.usd * k)}`).join('; ') })
+  svg.append(el('line', { x1: 0, x2: W, y1: base + 0.5, y2: base + 0.5, class: 'gl' }))
+  let x = 0
+  items.forEach((it, j) => {
+    const w = raw[j] * fit, h = Math.max(1, (it.usd / max) * (base - top)), on = it.i === hot
+    const r = el('rect', { x, y: base - h, width: w, height: h, rx: Math.min(3, w / 3), fill: on ? 'var(--blue)' : 'var(--neu-2)', class: 'grow', style: `animation-delay:${Math.min(900, j * 30)}ms` })
+    r.append(el('title', {}, `#${it.i + 1} · ${money(it.usd * k)} · ${L.calls(it.calls)}\n${it.text.slice(0, 140)}`))
+    svg.append(r)
+    if (w >= 44 || on) svg.append(el('text', { x: x + w / 2, y: base - h - 5, 'text-anchor': 'middle', class: 'val' }, short(it.usd * k)))
+    if (w >= 22 || on) svg.append(el('text', { x: x + w / 2, y: H - 4, 'text-anchor': 'middle', class: 'pl' + (on ? ' hot' : '') }, '#' + (it.i + 1)))
+    x += w + gap
+  })
+  return svg
+}
+// How big the context was call by call, under the prompts so the two line up.
+function ctxStrip(width, steps) {
+  const W = Math.max(200, width), H = 30, max = Math.max(...steps.map((s) => s.ctx), 0) || 1
+  const X = (i) => (steps.length < 2 ? 0 : (i * W) / (steps.length - 1)), Y = (v) => H - 2 - (v / max) * (H - 6)
+  const svg = el('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, 'aria-hidden': 'true' })
+  svg.append(el('path', { d: `M0,${H} ` + steps.map((s, i) => `L${X(i)},${Y(s.ctx)}`).join(' ') + ` L${W},${H} Z`, fill: 'var(--fill-2)' }))
+  steps.forEach((s, i) => { if (s.seg && i > 0) svg.append(el('line', { x1: X(i), x2: X(i), y1: 0, y2: H, stroke: 'var(--neu)', 'stroke-dasharray': '2 3' })) })
+  return svg
+}
+const spark = (vals) => {
+  const max = Math.max(...vals, 0) || 1, X = (i) => (vals.length < 2 ? 0 : (i * 100) / (vals.length - 1))
+  return `<svg class="spark" viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true"><path class="hln" d="${smooth(vals.map((v, i) => [X(i), 37 - (v / max) * 33]))}" fill="none" stroke="var(--neu)" stroke-width="1.6" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`
+}
+const ring = (p, col, size = 40, sw = 5) => {
+  const r = (size - sw) / 2, C = 2 * Math.PI * r
+  return `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true"><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${col}" stroke-opacity=".18" stroke-width="${sw}"/><circle cx="${size / 2}" cy="${size / 2}" r="${r}" fill="none" stroke="${col}" stroke-width="${sw}" stroke-linecap="round" stroke-dasharray="${C * p} ${C}" transform="rotate(-90 ${size / 2} ${size / 2})" class="rg" style="--c:${C}"/></svg>`
+}
+
+const meter = (v, max, soft) => `<div class="meter" aria-hidden="true">${v > 0 ? `<div class="fill${soft ? ' soft' : ''}" style="width:${Math.max(1, Math.round((v / (max || 1)) * 100))}%"></div>` : ''}</div>`
+
+function section(parent, title, extra, icon) {
+  const s = document.createElement('section')
+  s.innerHTML = `<div class="sh"><h2>${icon ? ic(icon) : ''}${esc(title)}</h2></div>`
+  if (extra) s.firstElementChild.append(extra)
+  parent.append(s)
+  return s
+}
+const card = (parent, cls = 'card pad') => { const c = document.createElement('div'); c.className = cls; parent.append(c); return c }
+
+// Redrawing empties the page for a moment: keep the reader where they were.
+const focusKey = (e) => e.tagName + '|' + (e.getAttribute('aria-label') || e.textContent)
+function keepFocus(fn) {
+  const y = window.scrollY, a = document.activeElement
+  const key = a && a !== document.body ? focusKey(a) : null, caret = a?.selectionStart
+  fn()
+  window.scrollTo(0, y)
+  if (!key || document.activeElement === a) return
+  const again = [...document.querySelectorAll('button, input, select')].find((e) => focusKey(e) === key)
+  if (again) { again.focus({ preventScroll: true }); if (caret != null && again.setSelectionRange) again.setSelectionRange(caret, caret) }
+}
+let animKey = ''
+function render() {
+  keepFocus(() => { $('out').classList.remove('stale'); paint(); lastW = $('out').clientWidth })
+  const d = current(), key = fits(d) && view.tab !== 'settings' ? `${view.tab}|${d.asked}|${d.period}` : ''
+  if (key && key !== animKey) { animKey = key; const o = $('out'); o.classList.add('anim'); clearTimeout(render.t); render.t = setTimeout(() => o.classList.remove('anim'), 1800) }
+  if (menu && !menu.btn.isConnected) closeMenu()
+  const e = focusAfter && document.querySelector(focusAfter)
+  if (e) { e.focus({ preventScroll: true }); focusAfter = null }
+}
+function paint() {
+  const st = view.tab === 'settings'
+  $('tabs').hidden = st; $('brand').hidden = st; $('crumb').hidden = !st; $('close').hidden = !st
+  $('openSettings').hidden = st; $('refresh').hidden = st; $('controls').hidden = st
+  $('back').textContent = L.tabs[view.back] || L.tabs.spend
+  $('tabs').replaceChildren(...Object.entries(L.tabs).map(([t, name]) => {
+    const b = Object.assign(document.createElement('button'), { type: 'button', innerHTML: ic(t === 'spend' ? 'chart-bar' : 'stethoscope') + esc(name) })
+    if (t === view.tab) b.setAttribute('aria-current', 'page')
+    b.onclick = () => pickTab(t)
+    return b
+  }))
+  const d = current()
+  if (!fits(d)) { drawKind(); $('out').innerHTML = `<p class="note">${L.loading}</p>`; return }
+  if (!st) drawControls(d)
+  if (view.tab === 'spend') draw(d)
+  else if (view.tab === 'diag') drawDiag(d)
+  else drawSettings(d)
+}
+function drawControls(d) {
+  drawKind()
+  drawPeriod(d.periods, d.period)
+  const at = d.periods.indexOf(d.period)
+  $('older').disabled = at < 0 || at >= d.periods.length - 1
+  $('newer').disabled = at <= 0
+  $('scope').hidden = view.tab !== 'diag'
+  if (view.tab === 'diag') dropdown($('scope'), [['all', L.allTracked], ['everything', L.everything], ...d.scopes.map((x) => [x.id, x.name])], d.scope, (v) => { f.scope = v; f.period = null; save(); refresh() }, L.scope)
+}
+/** Switches tab (or opens/closes Settings), each tab back where the reader left it. */
+function pickTab(t) {
+  if (t === view.tab) return
+  scrollMem[view.tab] = window.scrollY
+  if (t === 'settings') view.back = view.tab
+  if (view.tab === 'settings' || t === 'settings') $('saved').textContent = ''
+  view.tab = t
+  saveView()
+  render()
+  window.scrollTo(0, t === 'settings' ? 0 : scrollMem[t] || 0)
+  refresh()
+}
+const tile = (label, val, sub, warn, icon, cls = '', extra = '') => `<div class="tile${warn ? ' warn' : ''}${cls}"><div class="label">${icon ? ic(icon, 14) : ''}${label}</div><div class="val num">${val}</div><div class="s">${sub}</div>${extra}</div>`
+function draw(d) {
   const out = $('out')
-  const name = (w) => (w.id === '-' ? L.outside : w.name || w.id)
-  options($('scope'), [['all', L.tracked], ['everything', L.everything], ...d.workspaces.map((w) => [w.id, name(w)])], f.scope)
-  options($('kind'), [['week', L.week], ['month', L.month]], f.kind)
-  options($('period'), d.periods.map((p) => [p, periodLabel(p, f.kind)]), d.period)
-  options($('n'), [4, 8, 12, 26].map((n) => [String(n), L.periodsN(n)]), String(f.n))
-  options($('currency'), d.currencies.map((c) => [c, c]), d.currency)
-  const money = (n) => n.toLocaleString(locale, { style: 'currency', currency: d.currency, maximumFractionDigits: n >= 100 ? 0 : 2 })
-  // Labels on the columns round to whole units so neighbours do not collide; the tooltip keeps cents.
+  const money = moneyOf(d.currency)
   const short = (n) => n.toLocaleString(locale, { style: 'currency', currency: d.currency, maximumFractionDigits: n >= 10 ? 0 : 2, notation: n >= 10000 ? 'compact' : 'standard' })
   out.replaceChildren()
-  if (d.noRates) out.insertAdjacentHTML('beforeend', `<div class="warn">${L.noRates(last?.wanted ?? '')}</div>`)
-  if (!d.period || d.total === 0) { out.insertAdjacentHTML('beforeend', `<p class="note">${L.empty}</p>`); return }
+  if (d.noRates) out.insertAdjacentHTML('beforeend', `<p class="note">${esc(L.noRates(last?.wanted ?? ''))}</p>`)
+  if (!d.period || d.total === 0) { card(out).innerHTML = `<div class="empty">${L.empty}</div>`; if (d.trend?.length) finish(out, d, money, short); return }
+
+  // 1. How much
   const change = d.previous ? Math.round(((d.total - d.previous) / d.previous) * 100) : null
-  out.insertAdjacentHTML('beforeend', `<h3>${L.total(f.kind)}</h3><div class="hero"><b>${money(d.total)}</b>${change === null ? '' : `<span class="note">${L.vs(change, f.kind, d.running)}</span>`}</div><h3>${L.perDay(f.kind)}</h3>`)
+  const dearest = d.chats.reduce((m, c) => Math.max(m, c.cost ?? 0), 0)
+  out.insertAdjacentHTML('beforeend', `<div class="tiles three">${[
+    tile(L.total(f.kind), money(d.total), change === null ? '' : `<span class="delta ${change > 0 ? 'up' : change < 0 ? 'down' : ''}">${L.vs(change, f.kind, d.running)}</span>`, false, 'coins', ' hero', spark(d.daily.filter((p) => p.key <= today()).map((p) => p.value))),
+    tile(L.chatsT, String(d.chats.length), L.inWs(new Set(d.chats.map((c) => c.workspaceId ?? '-')).size), false, 'chat-circle-dots'),
+    tile(L.avgChat, d.chats.length ? money(d.total / d.chats.length) : '–', dearest ? L.biggest(money(dearest)) : '', false, 'chart-line-up')
+  ].join('')}</div>`)
+  const wide = out.clientWidth >= 460
+
+  // 2. When
   const week = f.kind === 'week'
+  const dayCard = card(section(out, L.perDay(f.kind), null, 'calendar-dots'))
   const peak = d.daily.reduce((m, p, i) => (p.value > d.daily[m].value ? i : m), 0)
-  out.append(columns(d.daily, {
+  const past = d.daily.filter((p) => p.key <= today()).length || d.daily.length
+  if (week && wide) dayCard.append(cubes(dayCard.clientWidth - 32, d.daily, d.total / past, { label: (k) => date(k, { weekday: 'short' }).replace('.', ''), full: (k) => date(k, { weekday: 'long', day: 'numeric', month: 'long' }) }, money, short))
+  else dayCard.append(columns(dayCard.clientWidth - 24, d.daily, {
     label: (k) => (week ? date(k, { weekday: 'short' }).replace('.', '') : date(k, { day: 'numeric' })),
     full: (k) => date(k, { weekday: 'long', day: 'numeric', month: 'long' }),
     strong: () => true,
     valueAt: (i) => (week ? d.daily[i].value > 0 : i === peak),
     every: week ? 1 : 5
   }, money, short))
-  if (d.daily[peak].value > 0) out.insertAdjacentHTML('beforeend', `<div class="note">${L.peak(date(d.daily[peak].key, { weekday: 'short', day: 'numeric', month: 'short' }), money(d.daily[peak].value))}</div>`)
-  out.insertAdjacentHTML('beforeend', `<h3>${L.last(d.trend.length, f.kind)}</h3>`)
+  if (d.daily[peak].value > 0 && !(week && wide)) dayCard.insertAdjacentHTML('beforeend', `<p class="note">${L.peak(date(d.daily[peak].key, { weekday: 'short', day: 'numeric', month: 'short' }), money(d.daily[peak].value))}</p>`)
+
+  // 3. On what kind of token
+  const kinds = [['cacheRead', 'var(--blue)'], ['cacheWrite', 'var(--blue-3)'], ['output', 'var(--blue-4)'], ['input', 'var(--neu-2)'], ['other', 'var(--neu)']]
+    .map(([k, color]) => ({ k, color, v: d.tokenCost[k] ?? 0, n: d.tokenCount[k] })).filter((x) => x.v > 0.0049)
+  const tokSum = kinds.reduce((t, x) => t + x.v, 0) || 1
+  const tok = section(out, L.byToken, null, 'stack')
+  const label = esc(kinds.map((x) => `${L.kinds[x.k]} ${money(x.v)}`).join(', '))
+  let at = 0
+  const cg = 'conic-gradient(from -90deg,' + kinds.map((x) => `${x.color} ${(at / tokSum) * 100}% ${((at += x.v) / tokSum) * 100}%`).join(',') + ')'
+  const big = kinds.reduce((m, x) => (x.v > m.v ? x : m), kinds[0])
+  card(tok).innerHTML = `<div class="${wide ? 'tok' : ''}">${wide && big
+    ? `<div class="donut" role="img" aria-label="${label}"><div class="dscene"><div class="pie" style="--cg:${cg}">${Array.from({ length: 14 }, (_, i) => `<i style="transform:translateZ(${i * 1.1}px);filter:brightness(${0.55 + i * 0.02})"></i>`).join('')}<i class="topl"></i></div></div><div class="dcenter"><b class="num">${Math.round((big.v / tokSum) * 100)}%</b></div></div>`
+    : `<div class="stack" role="img" aria-label="${label}">${kinds.map((x) => `<span style="flex:${x.v} 0 0;background:${x.color}"></span>`).join('')}</div>`}
+    <div class="legend">${kinds.map((x) => `<div class="row"><span class="dot" style="background:${x.color}"></span><span>${L.kinds[x.k]}<small>${x.k === 'other' ? L.otherHint : L.tokensN(compact(x.n ?? 0))}</small></span><span class="num">${money(x.v)}</span><span class="pct num">${Math.round((x.v / tokSum) * 100)}%</span></div>`).join('')}</div></div>`
+  tok.insertAdjacentHTML('beforeend', `<p class="note">${L.tokenHint}</p>`)
+
+  // 4. Who: bots, chats, workspaces or projects, each opening down to its chats and their prompts
+  const dimSeg = document.createElement('div')
+  dimSeg.className = 'seg'
+  dimSeg.setAttribute('aria-label', L.spendBy)
+  dimSeg.setAttribute('role', 'group')
+  const by = section(out, L.spendBy, dimSeg, 'folders')
+  segmented(dimSeg, Object.entries(L.dims), view.dim, (x) => { view.dim = x; saveView(); render() })
+  const body = document.createElement('div')
+  by.append(body)
+  const ws = new Map(d.workspaces.map((w) => [w.id, w]))
+  ws.set('-', { id: '-', name: L.outside, bot: false, project: '' })
+  if (view.dim === 'chats') chatsView(body, d, money)
+  else {
+    const keyOf = { bots: (c) => (ws.get(c.workspaceId)?.bot ? c.workspaceId : null), workspaces: (c) => (ws.get(c.workspaceId)?.bot ? null : c.workspaceId ?? '-'), projects: (c) => ws.get(c.workspaceId)?.project || '' }[view.dim]
+    const nameOf = (k) => (view.dim === 'projects' ? k || L.noProject : k === '-' ? L.outside : ws.get(k)?.name || k)
+    const groups = new Map()
+    for (const c of d.chats) {
+      const k = keyOf(c)
+      if (k === null) continue
+      const g = groups.get(k) ?? { key: k, cost: 0, chats: [] }
+      g.cost += c.cost ?? 0
+      g.chats.push(c)
+      groups.set(k, g)
+    }
+    const list = [...groups.values()].sort((a, b) => b.cost - a.cost)
+    if (!list.length) { card(body, 'card').innerHTML = `<div class="empty">${L.noGroup(L.dims[view.dim])}</div>`; return finish(out, d, money, short) }
+    const max = list[0].cost
+    const ul = document.createElement('ul')
+    ul.className = 'list'
+    card(body, 'card').append(ul)
+    for (const g of list) {
+      const id = view.dim + ':' + g.key
+      const li = document.createElement('li')
+      li.append(disclosure(id, esc(nameOf(g.key)), L.nChats(g.chats.length), money(g.cost), meter(g.cost, max), (box) => chatList(box, g.chats, money, TOP, id)))
+      ul.append(li)
+    }
+  }
+  finish(out, d, money, short)
+}
+
+// 5. How it is going, and where to look next
+function finish(out, d, money, short) {
+  const week = f.kind === 'week'
+  const n = Object.assign(document.createElement('button'), { type: 'button', className: 'dd' })
+  dropdown(n, [4, 8, 12, 26].map((x) => [String(x), L.periodsN(x)]), String(f.n), (v) => { f.n = Number(v); save(); refresh() }, L.history)
+  const hc = card(section(out, L.history, n, 'chart-line-up'))
   const cur = d.trend.findIndex((p) => p.key === d.period)
-  const tpeak = d.trend.reduce((m, p, i) => (p.value > d.trend[m].value ? i : m), 0)
-  out.append(columns(d.trend, {
+  hc.append(line(hc.clientWidth - 32, d.trend, cur, d.running, {
     label: (k) => (week ? date(k, { day: '2-digit', month: '2-digit' }) : date(k, { month: 'short' }).replace('.', '')),
     full: (k) => periodLabel(k, f.kind),
-    strong: (i) => i === cur,
-    valueAt: (i) => i === cur || i === tpeak,
-    every: Math.ceil(d.trend.length / 8),
-    height: 110
+    every: Math.ceil(d.trend.length / 8)
   }, money, short))
-  if (d.running) out.insertAdjacentHTML('beforeend', `<div class="note">${L.running(f.kind)}</div>`)
-  if (d.byWorkspace.length > 1) {
-    out.insertAdjacentHTML('beforeend', `<h3>${L.byWs}</h3>`)
-    out.append(rows(d.byWorkspace.map((w) => { const n = w.id === null ? L.others : w.id === '-' ? L.outside : w.name; return { label: n, full: n, value: w.value } }), money))
+  hc.insertAdjacentHTML('beforeend', `<p class="note">${L.last(d.trend.length, f.kind)}${d.running ? ' ' + L.running(f.kind) : ''}</p>`)
+  const go = Object.assign(document.createElement('button'), { type: 'button', className: 'link wide foot', innerHTML: `${ic('stethoscope', 17)}<span>${esc(L.seeDiag.replace(/ ›$/, ''))}</span>${ic('caret-right', 13)}` })
+  go.onclick = () => { pickTab('diag'); $('tabs').querySelector('[aria-current]')?.focus({ preventScroll: true }) }
+  out.append(go)
+}
+
+/** A row that opens in place; `fill(box)` draws what it holds the first time it opens. */
+function disclosure(id, title, sub, value, extra, fill) {
+  const frag = document.createDocumentFragment()
+  const b = Object.assign(document.createElement('button'), { type: 'button', className: 'rowbtn' })
+  b.innerHTML = `<span class="t">${title}</span><span class="v num">${value}</span>${chev}<span class="s">${sub}</span>${extra}`
+  const box = Object.assign(document.createElement('div'), { className: 'nest' })
+  box.hidden = !open.has(id)
+  b.setAttribute('aria-expanded', String(!box.hidden))
+  if (!box.hidden) fill(box)
+  b.onclick = () => {
+    box.hidden = !box.hidden
+    b.setAttribute('aria-expanded', String(!box.hidden))
+    if (box.hidden) open.delete(id)
+    else { open.add(id); if (!box.childElementCount || box.dataset.retry) { delete box.dataset.retry; fill(box) } }
   }
-  for (const [title, list, label] of [[L.byAgent, d.byAgent, (k) => k], [L.byProject, d.byProject, (k) => k || L.outside]]) {
-    if (!list.length) continue
-    // Every project is a single workspace here: the chart above already says it.
-    if (list === d.byProject && list.map((g) => g.key ?? '').join('\n') === d.byWorkspace.map((w) => (w.id === null ? '' : w.name)).join('\n')) continue
-    out.insertAdjacentHTML('beforeend', `<h3>${title}</h3>`)
-    out.append(rows(list.map((g) => { const n = g.key === null ? L.others : label(g.key); return { label: n, full: `${n}: ${g.sessions} runs`, value: g.value, num: g.value === 0 && g.unpriced ? L.noPrice : undefined } }), money))
-    const unpriced = list.reduce((t, g) => t + g.unpriced, 0)
-    if (unpriced && list === d.byAgent) out.insertAdjacentHTML('beforeend', `<div class="note">${L.unpriced(unpriced)}</div>`)
-  }
-  if (d.chats.length) {
-    out.insertAdjacentHTML('beforeend', `<h3>${L.byChat}</h3>`)
-    const input = Object.assign(document.createElement('input'), { type: 'search', placeholder: L.find, value: chatQuery })
-    const sum = Object.assign(document.createElement('div'), { className: 'note' })
-    const list = document.createElement('div')
-    const show = () => {
-      chatQuery = input.value
-      const q = chatQuery.trim().toLowerCase()
-      const hits = q ? d.chats.filter((c) => (c.title + ' ' + c.keys.join(' ')).toLowerCase().includes(q)) : d.chats.slice(0, TOP_CHATS)
-      const key = chatQuery.trim().toUpperCase()
-      // A chat counts for the ticket it mentions most; the others it only passes by.
-      const about = hits.filter((c) => c.keys[0] === key)
-      const passing = hits.filter((c) => c.keys.indexOf(key) > 0)
-      const sumOf = (l) => money(l.reduce((t, c) => t + (c.cost ?? 0), 0))
-      sum.textContent = !q ? L.chatsTop(d.chats.length, Math.min(TOP_CHATS, d.chats.length)) : !hits.length ? L.noChat : about.length + passing.length ? L.keyTotal(key, sumOf(about), about.length, sumOf(passing), passing.length) : L.chatsFound(hits.length)
-      if (about.length) hits.sort((a, b) => (b.keys[0] === key) - (a.keys[0] === key))
-      const row = (c) => `<details class="chat"><summary><span class="t" title="${esc(c.title)}">${esc(c.title || c.id)}</span><span class="num">${c.cost === null ? L.noPrice : money(c.cost) + (c.estimated ? '*' : '')}</span></summary><dl>
-        <dt>${L.ws}</dt><dd>${esc(c.workspace || L.outside)}</dd>
-        <dt>${L.when}</dt><dd>${new Date(c.at).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}</dd>
-        <dt>${L.took}</dt><dd>${Math.max(1, Math.round(c.durationMs / 60000))} min</dd>
-        <dt>${L.tokens}</dt><dd>${c.tokens.toLocaleString(locale)}</dd>
-        <dt>${L.agent}</dt><dd>${esc(c.agent)}${c.estimated ? L.estimated : ''}</dd>
-        ${c.keys.length ? `<dt>${L.cards}</dt><dd>${c.keys.map((k) => `<button class="key">${esc(k)}</button>`).join('')}</dd>` : ''}
-      </dl></details>`
-      // Helper runs (titles, summaries) cost cents each: one folded line instead of a screenful.
-      const top = Math.max(0, ...hits.map((c) => c.cost ?? 0))
-      const small = hits.filter((c) => c.cost !== null && c.cost < top * 0.01)
-      const big = hits.filter((c) => !small.includes(c))
-      const split = about.length ? big.findIndex((c) => c.keys[0] !== key) : -1
-      list.innerHTML = big.map((c, i) => (i === split && i > 0 ? `<h3>${L.onlyMention}</h3>` : '') + row(c)).join('') + (small.length ? `<details class="chat"><summary><span class="t muted">${L.small(small.length, sumOf(small))}</span></summary>${small.map(row).join('')}</details>` : '')
+  frag.append(b, box)
+  return frag
+}
+
+const when = (at) => new Date(at).toLocaleString(locale, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+const costText = (c, money) => (c.cost === null ? L.noPrice : money(c.cost))
+
+/** Chats of a group (or of a search), dearest first; each opens to its prompts and agents. */
+function chatList(box, chats, money, limit, key) {
+  const sorted = [...chats].sort((a, b) => (b.cost ?? -1) - (a.cost ?? -1))
+  const max = sorted[0]?.cost ?? 0
+  const c = card(box, 'card')
+  const ul = Object.assign(document.createElement('ul'), { className: 'list' })
+  c.append(ul)
+  const draw = (n) => {
+    ul.replaceChildren(...sorted.slice(0, n).map((x) => {
+      const li = document.createElement('li')
+      const sub = `${esc(x.workspace || L.outside)} · ${when(x.at)}${x.estimated ? ' · ' + L.estimated : ''}${x.keys.length ? ' · ' + x.keys.slice(0, 2).map(esc).join(' ') : ''}`
+      li.append(disclosure('chat:' + x.id, esc(x.title || x.id), sub, costText(x, money), meter(x.cost ?? 0, max, true), (b) => chatDetail(b, x, money)))
+      return li
+    }))
+    c.querySelector('.more')?.remove()
+    const all = n >= sorted.length && sorted.length > limit
+    if (sorted.length > n || all) {
+      const more = Object.assign(document.createElement('button'), { type: 'button', className: 'more', textContent: all ? L.showLess : L.showAll(sorted.length) })
+      more.onclick = () => { if (all) { shown.delete(key); draw(limit); c.querySelector('.more')?.focus({ preventScroll: true }) } else { shown.add(key); draw(sorted.length); reveal(ul, n) } }
+      c.append(more)
     }
-    input.addEventListener('input', show)
-    // A ticket chip searches for every chat that mentions it.
-    list.addEventListener('click', (e) => { if (e.target.classList.contains('key')) { input.value = e.target.textContent; show() } })
-    out.append(input, sum, list)
-    show()
   }
-
+  draw(shown.has(key) ? sorted.length : limit)
 }
 
-async function refresh() {
-  if (!last) $('out').innerHTML = `<p class="note">${L.loading}</p>`
-  try {
-    const d = await orca.plugin.request('metrics.charts', f)
-    const s = (await orca.storage.get('settings').catch(() => null)) || {}
-    last = { ...d, wanted: s.currency }
-    f.period = d.period
-    render(last)
-  } catch (e) {
-    $('out').innerHTML = `<p class="note">${L.failed}${String(e?.message ?? e).replace(/</g, '&lt;')}</p>`
+function chatsView(body, d, money) {
+  const input = Object.assign(document.createElement('input'), { type: 'search', className: 'search', placeholder: L.find, value: chatQuery })
+  input.setAttribute('aria-label', L.find)
+  const sum = Object.assign(document.createElement('p'), { className: 'note' })
+  const list = document.createElement('div')
+  body.append(input, list, sum)
+  const show = () => {
+    chatQuery = input.value
+    const q = chatQuery.trim().toLowerCase()
+    const hits = q ? d.chats.filter((c) => (c.title + ' ' + c.keys.join(' ')).toLowerCase().includes(q)) : d.chats
+    const key = chatQuery.trim().toUpperCase()
+    // A chat counts for the ticket it mentions most.
+    const about = hits.filter((c) => c.keys[0] === key)
+    sum.textContent = q && !hits.length ? L.noChat : about.length ? L.keyTotal(key, money(about.reduce((t, c) => t + (c.cost ?? 0), 0)), about.length) : ''
+    list.replaceChildren()
+    if (hits.length) chatList(list, hits, money, q ? hits.length : TOP, 'search')
+  }
+  input.addEventListener('input', show)
+  show()
+}
+
+/** A chat opened: what each prompt cost (scaled to the chat's cost, so the currency and rate match),
+ *  then what each agent it started cost. */
+function chatDetail(box, c, money) {
+  if (c.agent !== 'claude' || c.cost === null) { box.innerHTML = `<p class="note">${c.agent !== 'claude' ? L.claudeOnly : L.noPrice}</p>`; return }
+  // Drawing what was already read keeps the page's height across a redraw, so the scroll stays put.
+  const had = got.get(c.id)
+  if (had) showChat(box, c, money, had)
+  else box.innerHTML = `<p class="note">${L.reading}</p>`
+  if (had && !stale.has(c.id)) return
+  if (!prompts.has(c.id)) prompts.set(c.id, orca.plugin.request('metrics.prompts', { sessionId: c.id }, { timeoutMs: 120000 }).catch((e) => { prompts.delete(c.id); return { failed: e?.message ?? String(e) } }))
+  if (!agents.has(c.id)) agents.set(c.id, orca.plugin.request('metrics.replay', { sessionId: c.id }, { timeoutMs: 120000 }).catch(() => { agents.delete(c.id); return null }))
+  Promise.all([prompts.get(c.id), agents.get(c.id)]).then(([p, r]) => {
+    if (!p?.failed) { got.set(c.id, [p, r]); stale.delete(c.id) }
+    if (!box.isConnected || (p?.failed && had)) return
+    keepFocus(() => showChat(box, c, money, [p, r]))
+  })
+}
+
+function showChat(box, c, money, [p, r]) {
+  if (p?.failed) { box.innerHTML = `<p class="note">${L.chatFailed}${esc(p.failed)}</p>`; box.dataset.retry = '1'; return }
+  if (!p || !p.costUSD) { box.innerHTML = `<p class="note">${L.noTranscript}</p>`; return }
+    const k = (c.cost ?? 0) / p.costUSD
+    box.replaceChildren()
+    const order = document.createElement('div')
+    order.className = 'seg'
+    order.style.cssText = 'max-width:220px;margin:2px 0 8px'
+    const head = document.createElement('div')
+    head.className = 'sh'
+    head.style.margin = '2px 4px 6px'
+    head.innerHTML = `<span class="sub" style="margin:0">${L.byPrompt} · ${p.prompts.length}</span>`
+    box.append(head, order)
+    const listBox = document.createElement('div')
+    box.append(listBox)
+    const all = p.prompts.map((x, i) => ({ ...x, i }))
+    const hot = all.reduce((m, x) => (x.usd > all[m].usd ? x.i : m), 0)
+    const short = (n) => money(n).replace(/[,.]\d\d$/, (m) => (n >= 10 ? '' : m))
+    if (all.length > 1) {
+      const sum = all.reduce((t, x) => t + x.usd, 0) || 1
+      head.insertAdjacentHTML('afterend', `<p class="hotnote">${ic('lightning', 13)}<span>${L.hot(hot + 1, money(all[hot].usd * k), Math.round((all[hot].usd / sum) * 100), L.calls(all[hot].calls))}</span></p>`)
+      const ch = document.createElement('div')
+      ch.style.margin = '0 2px 12px'
+      box.insertBefore(ch, order)
+      // A redraw fills the row before it is on the page: then guess from the panel's width.
+      const w = (box.clientWidth || $('out').clientWidth - 40) - 24
+      ch.append(promptChart(w, all, hot, k, money, short))
+      if (r?.steps?.length > 1) ch.append(ctxStrip(w, r.steps))
+      ch.insertAdjacentHTML('beforeend', `<div class="lgd"><span>${L.lgdH}</span><span>${L.lgdW}</span><span><i style="background:var(--blue)"></i>${L.lgdHot}</span>${r?.steps?.length > 1 ? `<span><i style="background:var(--fill-2)"></i>${L.ctxUpTo(compact(Math.max(...r.steps.map((s) => s.ctx))))}</span>` : ''}</div>`)
+    }
+    const draw = () => {
+      segmented(order, [['order', L.inOrder], ['dearest', L.dearest]], view.order, (x) => { view.order = x; saveView(); draw(); order.querySelector('[aria-pressed="true"]')?.focus() })
+      const items = p.prompts.map((x, i) => ({ ...x, i }))
+      if (view.order === 'dearest') items.sort((a, b) => b.usd - a.usd)
+      const max = Math.max(...items.map((x) => x.usd), 0)
+      listBox.replaceChildren()
+      const cc = card(listBox, 'card')
+      const ul = Object.assign(document.createElement('ul'), { className: 'list' })
+      cc.append(ul)
+      const fill = (n) => {
+        ul.replaceChildren(...items.slice(0, n).map((x) => {
+          const li = document.createElement('li')
+          const sub = `${x.at ? when(x.at) + ' · ' : ''}${L.calls(x.calls)}${x.agentsUSD > 0.005 / k ? ' · ' + L.withAgents(money(x.agentsUSD * k)) : ''}`
+          // Long prompts show two lines; a tap (or Enter) shows the whole text.
+          li.innerHTML = `<button type="button" class="plain" aria-expanded="false"><span class="t"><span class="p-i num">#${x.i + 1}</span>${esc(x.text)}</span><span class="v num">${money(x.usd * k)}</span><span class="s">${sub}</span>${meter(x.usd, max, x.i !== hot)}</button>`
+          const row = li.firstElementChild, rk = c.id + ':' + x.i
+          const setFull = (on) => { row.classList.toggle('full', on); row.setAttribute('aria-expanded', String(on)) }
+          setFull(fullRows.has(rk))
+          row.onclick = () => { const on = !fullRows.has(rk); on ? fullRows.add(rk) : fullRows.delete(rk); setFull(on) }
+          return li
+        }))
+        cc.querySelector('.more')?.remove()
+        if (items.length > n) {
+          const more = Object.assign(document.createElement('button'), { type: 'button', className: 'more', textContent: L.showAll(items.length) })
+          more.onclick = () => { shown.add('p:' + c.id); fill(items.length); reveal(ul, n) }
+          cc.append(more)
+        }
+      }
+      fill(shown.has('p:' + c.id) ? items.length : 20)
+    }
+    draw()
+    box.insertAdjacentHTML('beforeend', `<p class="note">${L.promptHint}</p>`)
+    if (r && r.subagents.length) {
+      const usd = r.mainUSD + r.subagents.reduce((t, a) => t + a.usd, 0)
+      const ks = usd ? c.cost / usd : 0
+      const rows = [{ name: L.self, v: r.mainUSD * ks }, ...r.subagents.map((a) => ({ name: a.description || a.type, sub: a.type, v: a.usd * ks })).sort((a, b) => b.v - a.v)]
+      const max = Math.max(...rows.map((x) => x.v), 0)
+      box.insertAdjacentHTML('beforeend', `<div class="sub">${L.byAgent} · ${r.subagents.length}</div>`)
+      card(box, 'card').innerHTML = `<ul class="list">${rows.map((x) => `<li><div class="plain"><span class="t">${esc(x.name)}</span><span class="v num">${money(x.v)}</span><span class="s">${esc(x.sub ?? '')}</span>${meter(x.v, max, x.name !== L.self)}</div></li>`).join('')}</ul>`
+    }
+    if (r && r.steps.length) {
+      const usd = r.mainUSD + r.subagents.reduce((t, a) => t + a.usd, 0)
+      const ks = usd ? c.cost / usd : 0
+      const ul = Object.assign(document.createElement('ul'), { className: 'list' })
+      card(box, 'card').append(ul)
+      const li = document.createElement('li')
+      li.append(disclosure('calls:' + c.id, L.byCall(r.steps.length), r.capped ? L.capped : L.context + ' · ' + L.calls(r.steps.length), '', '', (b) => stepList(b, c, r, ks, money)))
+      ul.append(li)
+      box.lastElementChild.style.marginTop = '8px'
+    }
+}
+
+/** One chat's model calls in order: what each cost, how big the context was and what it added. */
+function stepList(box, c, r, ks, money) {
+  const key = 'c:' + c.id
+  const cc = card(box, 'card')
+  const ul = Object.assign(document.createElement('ul'), { className: 'list' })
+  cc.append(ul)
+  const max = Math.max(...r.steps.map((s) => s.usd), 0)
+  const fill = (n) => {
+    ul.innerHTML = r.steps.slice(0, n).map((s, i) => {
+      const added = s.add.slice(0, 3).map(([k, what, tokens]) => `${catName(r.cats[k] ?? '')} ${what} (${compact(tokens)})`).join(', ')
+      const head = `<span class="p-i num">#${i + 1}</span>${s.seg && i > 0 ? '⟲ ' + L.compacted + ' · ' : ''}${esc(added || '-')}`
+      return `<li><div class="plain"><span class="t">${head}</span><span class="v num">${money(s.usd * ks)}</span><span class="s">${new Date(s.t).toLocaleTimeString(locale)} · ${L.context} ${compact(s.ctx)}</span>${meter(s.usd, max, true)}</div></li>`
+    }).join('')
+    cc.querySelector('.more')?.remove()
+    if (r.steps.length > n) {
+      const more = Object.assign(document.createElement('button'), { type: 'button', className: 'more', textContent: L.showAll(r.steps.length) })
+      more.onclick = () => { shown.add(key); fill(r.steps.length) }
+      cc.append(more)
+    }
+  }
+  fill(shown.has(key) ? r.steps.length : 30)
+}
+
+// ---------- Diagnostics: why a scope and period cost what they did ----------
+const plainRow = (t, v, sub = '', full) => `<li><div class="plain${full ? ' full' : ''}"><span class="t">${t}</span><span class="v num">${v}</span>${sub ? `<span class="s">${sub}</span>` : ''}</div></li>`
+const listCard = (parent, rows) => { const c = card(parent, 'card'); c.innerHTML = `<ul class="list">${rows.join('')}</ul>`; return c }
+const hint = (parent, text) => parent.insertAdjacentHTML('beforeend', `<p class="note">${text}</p>`)
+const dur = (ms) => { const m = Math.round(ms / 60000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` }
+
+function drawDiag(d) {
+  const out = $('out')
+  const fmt = moneyOf(d.currency)
+  out.replaceChildren()
+  if (d.noRates) hint(out, esc(L.noRates(d.settings.currency)))
+  if (d.errors.length) out.insertAdjacentHTML('beforeend', `<div class="callout" style="margin:0 0 12px">${ic('warning')}<b>${L.warnings}</b><span>${d.errors.map(esc).join('<br>')}</span></div>`)
+  const o = d.overview
+  if (!o || !o.runs) { card(out).innerHTML = `<div class="empty">${L.noRuns}</div>`; return }
+
+  // 1. The four figures
+  const change = o.previous ? Math.round(((o.cost - o.previous) / o.previous) * 100) : null
+  const pct = o.emptyRuns !== null && o.runs ? Math.round((o.emptyRuns / o.runs) * 100) : 0
+  out.insertAdjacentHTML('beforeend', `<div class="tiles">${[
+    tile(o.estimated ? L.costEst : L.cost, fmt(o.cost), change === null ? '' : `<span class="delta ${change > 0 ? 'up' : change < 0 ? 'down' : ''}">${o.running ? L.vsSame(change, f.kind) : L.vsPrev(change, f.kind)}</span>`, false, 'coins'),
+    tile(L.runsT, String(o.runs), L.avg(dur(o.durationMs), fmt(o.avgCost)), false, 'arrows-clockwise'),
+    tile(L.emptyRuns, o.emptyRuns === null ? '–' : `<span class="ring">${ring(pct / 100, 'var(--orange)', 26, 4)}${o.emptyRuns}</span>`, o.emptyRuns === null ? L.claudeOnlyShort : `${pct}% · ${L.wasted(fmt(o.emptyCost))}`, o.emptyCost > o.cost / 3, 'hourglass-medium'),
+    tile(L.perDecision, o.costPerDecision === null ? '–' : fmt(o.costPerDecision), o.costPerDecision === null ? L.noDecisions : L.decisionsN(o.decisions), false, 'gavel')
+  ].join('')}</div>`)
+  if (o.unpriced) {
+    out.insertAdjacentHTML('beforeend', `<div class="callout">${ic('warning')}<b>${L.unpriced(o.unpriced)}</b><span>${L.unpricedHint}</span><button type="button" class="link">${L.setPrice}</button></div>`)
+    out.lastElementChild.querySelector('button').onclick = () => { pickTab('settings'); $('close').focus() }
+  }
+
+  // 2. Ideas to save first: it is what the reader can act on
+  const ide = section(out, L.ideas, null, 'lightbulb')
+  if (!d.ideas.length) hint(ide, L.noIdeas)
+  else {
+    const ul = Object.assign(document.createElement('ul'), { className: 'list' })
+    card(ide, 'card').append(ul)
+    for (const i of d.ideas) {
+      const li = document.createElement('li')
+      const sub = L.ideaSub(i.effort, fmt(i.now)) + (i.bots.length ? ' · ' + i.bots.map(esc).join(', ') : '')
+      li.append(disclosure('d:idea:' + i.id, esc(i.title), sub, '~' + fmt(i.save), '', (b) => { card(b, 'card').innerHTML = `<p class="steps">${esc(i.steps)}</p>` }))
+      ul.append(li)
+    }
+    hint(ide, L.ideasHint)
+  }
+
+  // 3. Where the money went: each category opens to its largest items
+  const mon = section(out, L.money, null, 'coins')
+  if (!d.money?.cats.length) hint(mon, L.noBreakdown)
+  else {
+    const share = (n) => `${Math.round((n / d.money.total) * 100)}%`
+    const max = d.money.cats[0].total
+    const ul = Object.assign(document.createElement('ul'), { className: 'list' })
+    card(mon, 'card').append(ul)
+    for (const c of d.money.cats) {
+      const li = document.createElement('li')
+      const sub = `${share(c.total)} · ${L.paidAgain(fmt(c.again))}`
+      if (c.keys.length > 1) li.append(disclosure('d:money:' + c.cat, esc(catName(c.cat)), sub, fmt(c.total), meter(c.total, max), (b) => listCard(b, c.keys.map(([k, n]) => plainRow(esc(k), fmt(n), share(n))))))
+      else li.innerHTML = `<div class="plain"><span class="t">${esc(catName(c.cat))}</span><span class="v num">${fmt(c.total)}</span><span class="s">${sub}</span>${meter(c.total, max)}</div>`
+      ul.append(li)
+    }
+    hint(mon, (o.cacheHitRate === null ? '' : L.cacheHit(Math.round(o.cacheHitRate * 100)) + ' ') + L.moneyHint)
+  }
+
+  // 4. Decisions
+  const dec = section(out, L.decisions, null, 'gavel')
+  if (!o.byDecision.length) hint(dec, L.noDecisionsHint)
+  else listCard(dec, o.byDecision.map(([name, n]) => plainRow(esc(name), n)))
+  if (o.rejected.length) {
+    const rej = section(out, L.rejectedBy, null, 'warning')
+    const c = listCard(rej, o.rejectedByCategory.map(([name, n]) => plainRow(esc(name), n)))
+    const li = document.createElement('li')
+    // Reasons are printed whole: they are the point of opening this list.
+    li.append(disclosure('d:rejected', L.rejectedAll(o.rejected.length), '', '', '', (b) => listCard(b, o.rejected.map((x) => plainRow(esc(x.reason), '', esc(x.card), true)))))
+    c.firstElementChild.append(li)
+  }
+
+  // 5. Did it work: notes with cost per run before and after
+  const nt = section(out, L.didItWork, null, 'note-pencil')
+  const row = document.createElement('div')
+  row.className = 'addrow'
+  const input = Object.assign(document.createElement('input'), { type: 'text', id: 'noteInput', className: 'search', placeholder: L.notePlaceholder, maxLength: 200, value: noteDraft })
+  input.setAttribute('aria-label', L.notePlaceholder)
+  const add = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: L.addNote, disabled: !noteDraft.trim() })
+  input.oninput = () => { noteDraft = input.value; add.disabled = !noteDraft.trim() }
+  const save = () => {
+    const text = noteDraft.trim().slice(0, 200)
+    if (!text) return
+    noteDraft = ''
+    focusAfter = '#noteInput'
+    const workspaceId = d.scope === 'all' || d.scope === 'everything' ? null : d.scope
+    changeSettings((c) => ({ notes: [...(c.notes || []), { at: Date.now(), text, workspaceId }] }))
+  }
+  add.onclick = save
+  input.onkeydown = (e) => { if (e.key === 'Enter') save() }
+  row.append(input, add)
+  nt.append(row)
+  if (!d.notes.length) hint(nt, L.noNotes)
+  else {
+    const show = (n) => (n === null ? '–' : fmt(n))
+    const c = listCard(nt, d.notes.map((n) => plainRow(esc(n.text), `${show(n.before)} → ${show(n.after)}`,
+      `${L.noteSub(new Date(n.at).toLocaleDateString(locale), n.runsBefore, n.runsAfter)} · <button type="button" class="link" data-at="${n.at}" aria-label="${L.remove}: ${esc(n.text)}">${L.remove}</button>`, true)))
+    c.onclick = (e) => {
+      const at = Number(e.target?.dataset?.at)
+      if (!at) return
+      focusAfter = '#noteInput'
+      changeSettings((x) => ({ notes: (x.notes || []).filter((y) => y.at !== at) }))
+    }
+  }
+  hint(nt, L.notesHint)
+  const go = Object.assign(document.createElement('button'), { type: 'button', className: 'link wide foot', innerHTML: `${ic('terminal-window', 17)}<span>${esc(L.replayHint)}</span>${ic('caret-right', 13)}` })
+  go.onclick = () => { pickTab('spend'); $('tabs').querySelector('[aria-current]')?.focus({ preventScroll: true }) }
+  out.append(go)
+}
+let noteDraft = ''
+
+const okIcon = '<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m2 6.5 2.5 2.5L10 3"/></svg>'
+let saving = Promise.resolve()
+/** Writes the settings every tab and the worker read (storage key `settings`), then reloads. Writes run
+ *  one after another, each on what is saved at that moment, so two quick clicks never undo each other. */
+function changeSettings(fn) {
+  const st = $('saved')
+  st.classList.remove('bad'); st.textContent = L.saving
+  saving = saving.then(async () => {
+    const saved = (await orca.storage.get('settings').catch(() => null)) || {}
+    const cur = { ...(lastDiag?.settings || {}), ...saved }
+    await orca.storage.set('settings', { ...saved, ...fn(cur) })
+    got.clear(); prompts.clear(); agents.clear()
+    last = null
+    st.innerHTML = `${okIcon}${L.saved}`
+    refresh()
+  }).catch(() => { st.classList.add('bad'); st.textContent = L.saveFailed })
+  return saving
+}
+
+/** "5,42", "5.42" and "1.234,56" all read; '' is 0 (not set); anything else is NaN. */
+function parseNum(v) {
+  let t = String(v).trim().replace(/\s/g, '')
+  if (!t) return 0
+  if (t.includes(',') && t.includes('.')) { const i = Math.max(t.lastIndexOf(','), t.lastIndexOf('.')); t = t.slice(0, i).replace(/[.,]/g, '') + '.' + t.slice(i + 1) }
+  else t = t.replace(',', '.')
+  return /^\d+(\.\d+)?$|^\.\d+$/.test(t) ? Number(t) : NaN
+}
+const fmtNum = (n) => n.toLocaleString(locale, { maximumFractionDigits: 6, useGrouping: false })
+/** A number field that saves on change and refuses what it cannot read, saying so next to it. */
+function numberInput(input, msg, plain, save) {
+  input.onchange = () => {
+    const n = parseNum(input.value)
+    const bad = Number.isNaN(n)
+    input.setAttribute('aria-invalid', String(bad))
+    if (msg) { msg.hidden = !bad && !plain; msg.className = 'msg' + (bad ? ' bad' : ''); msg.textContent = bad ? L.badNumber : plain }
+    if (!bad) save(n)
   }
 }
-const save = () => orca.storage.set(FILTERS, f).catch(() => {})
-$('scope').onchange = (e) => { f.scope = e.target.value; f.period = null; save(); refresh() }
-$('kind').onchange = (e) => { f.kind = e.target.value; f.period = null; save(); refresh() }
-$('period').onchange = (e) => { f.period = e.target.value; save(); refresh() }
-$('n').onchange = (e) => { f.n = Number(e.target.value); save(); refresh() }
-$('currency').onchange = async (e) => {
-  const s = (await orca.storage.get('settings').catch(() => null)) || {}
-  await orca.storage.set('settings', { ...s, currency: e.target.value }).catch(() => {})
-  refresh()
+
+// ---------- Settings: a page of its own, opened from the top bar ----------
+function drawSettings(d) {
+  const out = $('out')
+  const c = d.settings
+  out.replaceChildren()
+  const row = (title, text) => {
+    const s = document.createElement('section')
+    s.className = 'srow'
+    s.innerHTML = `<div><h2>${title}</h2>${text ? `<p>${text}</p>` : ''}</div><div></div>`
+    out.append(s)
+    return s.lastElementChild
+  }
+
+  // Tracked bots: a filter, then a checklist with the session count on the right
+  const tc = card(row(L.trackWhat, L.trackHint), 'card')
+  const filter = Object.assign(document.createElement('input'), { type: 'search', className: 'filter', placeholder: L.filterWs(d.workspaces.length), value: wsQuery })
+  filter.setAttribute('aria-label', L.filterWs(d.workspaces.length))
+  const ul = Object.assign(document.createElement('ul'), { className: 'list' })
+  tc.append(filter, ul)
+  const sorted = [...d.workspaces].sort((a, b) => Number(b.tracked) - Number(a.tracked) || b.runs - a.runs)
+  const fillWs = () => {
+    wsQuery = filter.value
+    const q = wsQuery.trim().toLowerCase()
+    const hits = q ? sorted.filter((w) => (w.name + ' ' + w.path).toLowerCase().includes(q)) : sorted
+    const n = q || shown.has('ws') ? hits.length : 8
+    ul.innerHTML = hits.length
+      ? hits.slice(0, n).map((w) => `<li><label class="check" title="${esc(w.path)}"><input type="checkbox" data-id="${esc(w.id)}" aria-label="${esc(w.name)}"${w.tracked ? ' checked' : ''}><span class="t">${esc(w.name)}</span><span class="c num">${L.sessionsN(w.runs)}</span></label></li>`).join('')
+      : `<li><div class="empty">${L.noWs}</div></li>`
+    tc.querySelector('.more')?.remove()
+    const open = !q && shown.has('ws') && hits.length > 8
+    if (hits.length > n || open) {
+      const more = Object.assign(document.createElement('button'), { type: 'button', className: 'more', textContent: open ? L.showLess : L.showAll(hits.length) })
+      more.onclick = () => { open ? shown.delete('ws') : shown.add('ws'); fillWs(); tc.querySelector('.more')?.focus({ preventScroll: true }) }
+      tc.append(more)
+    }
+  }
+  filter.oninput = fillWs
+  fillWs()
+  ul.onchange = (e) => {
+    const id = e.target.dataset.id
+    if (!id) return
+    const on = e.target.checked
+    changeSettings((x) => {
+      const ids = x.tracked ?? d.workspaces.filter((w) => w.tracked).map((w) => w.id)
+      return { tracked: on ? [...new Set([...ids, id])] : ids.filter((y) => y !== id) }
+    })
+  }
+
+  // Currency and a fixed rate
+  const cu = row(L.currency, L.currencyHint)
+  cu.innerHTML = `<div class="fields"><label for="currency">${L.currency}</label><button type="button" class="dd" id="currency"></button>` +
+    (c.currency === 'USD' ? '' : `<label for="rate">${L.manualRate(esc(c.currency))}</label><input id="rate" class="num" inputmode="decimal" value="${c.manualRate ? fmtNum(c.manualRate) : ''}" placeholder="–" aria-describedby="rateMsg"><span class="msg" id="rateMsg">${L.manualHint}</span>`) + '</div>'
+  dropdown(cu.querySelector('#currency'), d.currencies.map((x) => [x, x]), c.currency, (v) => changeSettings(() => ({ currency: v, manualRate: 0 })), L.currency)
+  const rate = cu.querySelector('#rate')
+  if (rate) numberInput(rate, cu.querySelector('#rateMsg'), L.manualHint, (n) => changeSettings(() => ({ manualRate: n })))
+
+  // Agents: tick to count, price for those without an exact cost
+  const ac = card(row(L.agentsPrices, L.pricesHint), 'card')
+  ac.innerHTML = `<ul class="list">${d.agents.map((a) => `<li><div class="field"><label class="check"><input type="checkbox" data-agent="${esc(a)}" aria-label="${esc(a)}"${(c.hiddenAgents || []).includes(a) ? '' : ' checked'}><span class="t">${esc(a)}</span></label><input data-price="${esc(a)}" class="num" inputmode="decimal" aria-label="${esc(a)}: ${L.perMillion}" placeholder="${a === 'claude' ? L.exact : L.perMillion}" value="${c.prices?.[a] ? fmtNum(c.prices[a]) : ''}"><span class="msg" hidden></span></div></li>`).join('')}</ul>`
+  for (const p of ac.querySelectorAll('[data-price]')) numberInput(p, p.nextElementSibling, '', (n) => changeSettings((x) => ({ prices: { ...(x.prices || {}), [p.dataset.price]: n } })))
+  ac.onchange = (e) => {
+    const t = e.target
+    if (t.dataset.agent) { const a = t.dataset.agent; changeSettings((x) => ({ hiddenAgents: t.checked ? (x.hiddenAgents || []).filter((y) => y !== a) : [...new Set([...(x.hiddenAgents || []), a])] })) }
+  }
+
+  // The "nothing to do" pattern: never saved empty or invalid
+  const em = row(L.emptyRuns, L.emptyHint)
+  em.innerHTML = `<div class="field"><input id="pattern" class="mono" value="${esc(c.emptyPattern)}" spellcheck="false" aria-label="${esc(L.emptyPattern)}" aria-describedby="patternMsg"><span class="msg" id="patternMsg">${L.emptyPattern}</span></div>`
+  const pat = em.querySelector('#pattern'), msg = em.querySelector('#patternMsg')
+  const check = () => {
+    let bad = pat.value.trim() ? null : L.emptyNotSaved
+    if (!bad) try { new RegExp(pat.value) } catch { bad = L.badRegex }
+    pat.setAttribute('aria-invalid', String(!!bad))
+    msg.className = 'msg' + (bad ? ' bad' : '')
+    msg.textContent = bad || L.emptyPattern
+    return !bad
+  }
+  pat.oninput = check
+  pat.onchange = () => {
+    if (!check() || pat.value === c.emptyPattern) return
+    changeSettings(() => ({ emptyPattern: pat.value })).then(() => { if (msg.isConnected) { msg.className = 'msg ok'; msg.textContent = L.patternOk } })
+  }
+
+  // Resets
+  const rs = row(L.restore, L.restoreHint)
+  rs.innerHTML = `<div class="buttons"><button type="button" class="tb" id="resetPattern">${L.resetPattern}</button><button type="button" class="tb" id="resetTracked">${L.resetTracked}</button></div>`
+  rs.querySelector('#resetPattern').onclick = () => { focusAfter = '#resetPattern'; changeSettings(() => ({ emptyPattern: d.defaultEmptyPattern })) }
+  rs.querySelector('#resetTracked').onclick = () => { focusAfter = '#resetTracked'; changeSettings(() => ({ tracked: null })) }
 }
-$('refresh').onclick = refresh
-// Columns are drawn in pixels: redraw when the panel's width changes.
+
+let busy = false
 let lastW = 0
-new ResizeObserver(() => { const w = $('out').clientWidth; if (last && Math.abs(w - lastW) > 4) { lastW = w; render(last) } }).observe($('out'))
-orca.storage.get(FILTERS).then((saved) => { if (saved) f = { ...f, ...saved } }).catch(() => {}).finally(refresh)
+let seq = 0
+const onScreen = {} // per tab: the filters its drawn data was asked with
+async function refresh(fresh = false) {
+  if (fresh && busy) return
+  const mine = ++seq, tab = view.tab, asked = f.kind, slot = tab === 'spend' ? 'spend' : 'diag'
+  // Another week/month (or no data yet): say it is loading. Another period of the same kind: dim what is there.
+  if (!current() || (tab !== 'settings' && current().asked !== f.kind)) render()
+  else if (!fresh) $('out').classList.add('stale')
+  // Re-reading every transcript takes a moment: show it, or the button looks dead.
+  const btn = $('refresh')
+  if (fresh) { busy = true; btn.disabled = true; btn.classList.add('spin'); btn.setAttribute('aria-label', L.refreshing) }
+  try {
+    const d = tab === 'spend'
+      ? await orca.plugin.request('metrics.charts', { kind: f.kind, period: f.period, n: f.n, scope: 'everything', fresh }, { timeoutMs: 120000 })
+      : await orca.plugin.request('metrics.diagnostics', { scope: f.scope, kind: f.kind, period: f.period, locale: pt ? 'pt-BR' : 'en', fresh }, { timeoutMs: 120000 })
+    const s = (await orca.storage.get('settings').catch(() => null)) || {}
+    if (fresh) { for (const id of got.keys()) stale.add(id); prompts.clear(); agents.clear() }
+    // A newer request (another period or week/month) went out meanwhile: its answer wins. The worker
+    // now holds the re-read sessions, so a stale fresh load just asks again for what is on screen.
+    if (mine !== seq) { if (fresh) refresh(); return }
+    if (tab === 'spend') last = { ...d, wanted: s.currency, asked }
+    else { lastDiag = { ...d, asked }; f.scope = d.scope }
+    f.period = d.period
+    onScreen[slot] = { ...f }
+    $('err').hidden = true
+    render()
+    if (fresh) $('stamp').textContent = btn.title = L.updated(new Date().toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' }))
+  } catch (e) {
+    if (mine !== seq) return
+    $('out').classList.remove('stale')
+    // Keep what is on screen: a failed reload should not wipe numbers that were fine a moment ago.
+    const was = onScreen[slot]
+    if (was && (f.kind !== was.kind || f.period !== was.period)) { f = { ...f, kind: was.kind, period: was.period }; save() }
+    if (fits(current())) { $('err').textContent = L.failed + (e?.message ?? e); $('err').hidden = false; if (!fresh) render() }
+    else $('out').innerHTML = `<p class="note">${L.failed}${esc(e?.message ?? e)}</p>`
+  } finally {
+    if (fresh) { busy = false; btn.disabled = false; btn.classList.remove('spin'); btn.setAttribute('aria-label', L.refresh) }
+  }
+}
+const drawKind = () => segmented($('kind'), [['week', L.week], ['month', L.month]], f.kind, (k) => {
+  if (k === f.kind) return
+  f.kind = k; f.period = null
+  drawKind(); drawPeriod([], null)
+  save(); refresh()
+})
+function drawPeriod(periods, value) {
+  dropdown($('period'), periods.map((p) => [p, periodLabel(p, f.kind)]), value, (p) => { f.period = p; drawPeriod(periods, p); save(); refresh() }, L.period)
+}
+const save = () => orca.storage.get(FILTERS).catch(() => null).then((o) => orca.storage.set(FILTERS, { ...(o || {}), scope: f.scope, kind: f.kind, period: f.period, n: f.n })).catch(() => {})
+const saveView = () => orca.storage.set(VIEW, view).catch(() => {})
+const step = (by) => { const ps = current()?.periods ?? []; const p = ps[ps.indexOf(f.period) + by]; if (p) { f.period = p; drawPeriod(ps, p); save(); refresh() } }
+$('older').onclick = () => step(1)
+$('newer').onclick = () => step(-1)
+$('refresh').onclick = () => { if (!busy) refresh(true) }
+$('openSettings').onclick = () => { pickTab('settings'); $('close').focus() }
+const closeSettings = () => { pickTab(view.back === 'diag' ? 'diag' : 'spend'); $('openSettings').focus({ preventScroll: true }) }
+$('close').onclick = closeSettings
+$('crumb').onclick = (e) => { if (e.target.id === 'back') closeSettings() }
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && view.tab === 'settings' && !e.defaultPrevented) closeSettings() })
+// Columns are drawn in pixels: redraw when the panel's width changes.
+new ResizeObserver(() => { const w = $('out').clientWidth; if (current() && Math.abs(w - lastW) > 4) { lastW = w; render() } }).observe($('out'))
+Promise.all([
+  orca.storage.get(FILTERS).then(async (saved) => saved || (await orca.storage.get('charts.filters').catch(() => null))).catch(() => null),
+  orca.storage.get(VIEW).catch(() => null)
+]).then(([saved, v]) => { if (saved) f = { scope: saved.scope ?? f.scope, kind: saved.kind ?? f.kind, period: saved.period ?? null, n: saved.n ?? f.n }; if (v) view = { ...view, ...v } })
+  // Draw what the worker already has right away, then re-read the sessions behind it.
+  .finally(() => { render(); refresh().then(() => refresh(true)) })
 </script>
 </body>
 </html>

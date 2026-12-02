@@ -4,6 +4,7 @@ import {
   Button,
   Callout,
   Checkbox,
+  Collapsible,
   EmptyState,
   env,
   Grid,
@@ -42,19 +43,21 @@ import {
 import { Bars, Stat } from './charts'
 import { CURRENCIES, rateAt } from './currency'
 import { strings, type Strings } from './i18n'
-import { breakdowns, config, data, failure, kind, legacyConfig, loading, period, rates, scope } from './state'
+import { breakdowns, config, data, failure, filters, legacyConfig, legacyKind, legacyScope, loading, rates, withFilters } from './state'
 import { Money } from './tabs/money'
 import { Optimize } from './tabs/optimize'
 import { Replay } from './tabs/replay'
-import { byWorkspace, dailyCost, periodTrend, previousCost } from './trends'
+import { previousCost } from './trends'
 import type { MetricsData } from './types'
 import type { View } from './view'
 import './protocol'
 
 async function load(): Promise<void> {
   set(loading, true)
+  let loaded: MetricsData | null = null
   try {
-    set(data, await plugin.request('metrics.load', undefined, { timeoutMs: 120000 }))
+    loaded = await plugin.request('metrics.load', undefined, { timeoutMs: 120000 })
+    set(data, loaded)
     set(breakdowns, null)
     set(failure, null)
   } catch (e) {
@@ -62,13 +65,13 @@ async function load(): Promise<void> {
   } finally {
     set(loading, false)
   }
-  await loadRates()
+  // set() is batched: read(data) right after it can still be null, so pass what was loaded.
+  await loadRates(loaded ?? read(data))
 }
 
 /** Daily rates for the chosen currency, from the oldest run to now; nothing to do for USD. */
-async function loadRates(): Promise<void> {
+async function loadRates(d: MetricsData | null = read(data)): Promise<void> {
   const c = withDefaults(read(config))
-  const d = read(data)
   if (c.currency === 'USD' || c.manualRate > 0 || !d?.sessions.length) return
   const from = Math.min(...d.sessions.map((s) => s.at))
   try {
@@ -94,6 +97,9 @@ async function loadBreakdowns(key: string, ids: string[], from: number, to: numb
 export function setup(_ctx: PanelContext): void {
   const old = read(legacyConfig)
   if (read(config) === null && old) set(config, old)
+  const sc = read(legacyScope)
+  const k = read(legacyKind)
+  if (read(filters) === null && (sc || k)) set(filters, withFilters({ scope: sc ?? undefined, kind: k ?? undefined }))
   void load()
 }
 
@@ -119,25 +125,12 @@ const validRegex = (p: string) => {
   }
 }
 
-const TOP_CHATS = 10
-
 function Overview({ v }: { v: View }) {
   const { t, fmt } = v
   const s = summarize(v.d.sessions, v.d.decisions, v.c, v.ids, v.kind, v.period, v.rate)
   const pct = s.emptyRuns !== null && s.rows.length ? Math.round((s.emptyRuns / s.rows.length) * 100) : 0
-
-  const day = (key: string, o: Intl.DateTimeFormatOptions) => new Date(`${key}T12:00:00`).toLocaleDateString(env.locale, o)
-  const days = dailyCost(s.rows, v.kind, v.period)
-  const peak = days.reduce((m, d) => (d.value > m.value ? d : m), days[0])
-  const trend = periodTrend(rowsFor(v.d.sessions, v.c, v.ids, v.rate), v.kind, v.period, 8)
   const { previous, running } = previousCost(rowsFor(v.d.sessions, v.c, v.ids, v.rate), v.kind, v.period, Date.now())
   const change = previous ? Math.round(((s.costUSD - previous) / previous) * 100) : null
-  const trendLabel = (key: string) => (v.kind === 'week' ? day(key, { day: '2-digit', month: '2-digit' }) : day(`${key}-01`, { month: 'short' }))
-  const places = v.ids.length > 1 ? byWorkspace(s.rows, 6) : []
-  // A week shows its 7 days; a month is too long for one row per day, so its weeks.
-  const dayRows = v.kind === 'week'
-    ? days.map((d) => ({ key: d.key, label: day(d.key, { weekday: 'short', day: '2-digit', month: '2-digit' }), amount: d.value }))
-    : [...days.reduce((m, d) => m.set(periodKey(new Date(`${d.key}T12:00:00`).getTime(), 'week'), (m.get(periodKey(new Date(`${d.key}T12:00:00`).getTime(), 'week')) ?? 0) + d.value), new Map<string, number>())].map(([k, n]) => ({ key: k, label: t.weekOf(day(k, { day: '2-digit', month: '2-digit' })), amount: n }))
   const kinds = s.claude && s.claudeCost
     ? ([
         [t.cacheRead, s.claude.cacheRead, s.claudeCost.cacheRead],
@@ -147,11 +140,8 @@ function Overview({ v }: { v: View }) {
       ] as const)
     : []
   const compact = (n: number) => n.toLocaleString(env.locale, { notation: 'compact', maximumFractionDigits: 1 })
-  // Rows with nothing spent repeat a dash; they are summed up in one line instead.
-  const today = new Date()
-  const idleDays = dayRows.filter((d) => d.amount === 0 && new Date(`${d.key}T00:00:00`) <= today).map((d) => (v.kind === 'week' ? day(d.key, { weekday: 'short' }) : d.label))
-  const idlePeriods = trend.filter((p) => p.value === 0).length
 
+  // Charts of cost per day, workspace and chat live in the Spend panel; this one explains the cost.
   return (
     <Stack gap="md">
       <Grid columns={2} gap="sm">
@@ -160,80 +150,26 @@ function Overview({ v }: { v: View }) {
           value={fmt(s.costUSD)}
           note={change === null ? undefined : running ? t.vsSamePoint(change, v.kind) : t.vsPrevious(change, v.kind)}
         />
-        <Stat label={t.sessions} value={String(s.rows.length)} note={duration(s.durationMs)} />
-        <Stat label={t.avgCost} value={fmt(s.avgCostUSD)} />
+        <Stat label={t.sessions} value={String(s.rows.length)} note={`${duration(s.durationMs)} · ${t.avgCost.toLowerCase()} ${fmt(s.avgCostUSD)}`} />
         <Stat
           label={t.emptyRuns}
           value={s.emptyRuns === null ? '-' : `${s.emptyRuns} (${pct}%)`}
-          note={s.emptyRuns === null ? t.claudeOnly : fmt(s.emptyCostUSD)}
+          note={s.emptyRuns === null ? t.claudeOnly : t.wasted(fmt(s.emptyCostUSD))}
           tone={s.emptyCostUSD > s.costUSD / 3 ? 'warning' : undefined}
         />
-      </Grid>
-
-      {s.rows.length > 0 && <Heading level={3}>{t.costPerDay(v.kind)}</Heading>}
-      {s.rows.length > 0 && <Bars items={dayRows.filter((d) => d.amount > 0).map((d) => ({ ...d, value: fmt(d.amount) }))} />}
-      {idleDays.length > 0 && (
-        <Text size="xs" muted>
-          {t.noSpend(idleDays.join(', '))}
-        </Text>
-      )}
-      {s.rows.length > 0 && (
-        <Text size="xs" muted>
-          {t.peak(day(peak.key, { weekday: 'short', day: 'numeric', month: 'short' }), fmt(peak.value))}
-        </Text>
-      )}
-
-      <Heading level={3}>{t.trend(v.kind)}</Heading>
-      <Bars items={[...trend].reverse().filter((p) => p.value > 0).map((p) => ({ key: p.key, label: trendLabel(p.key) + (p.key === v.period ? ` · ${t.current}` : ''), value: fmt(p.value), amount: p.value }))} />
-      {idlePeriods > 0 && (
-        <Text size="xs" muted>
-          {t.noSpendPeriods(idlePeriods, trend.length, v.kind)}
-        </Text>
-      )}
-      {running && (
-        <Text size="xs" muted>
-          {t.inProgress(v.kind)}
-        </Text>
-      )}
-
-      {places.length > 1 && <Heading level={3}>{t.byWorkspace}</Heading>}
-      {places.length > 1 && (
-        <Bars items={places.map(([id, n]) => ({ key: id ?? 'others', label: id === null ? t.others : v.name(id), value: fmt(n), amount: n }))} />
-      )}
-
-      <KeyValue
-        label={t.summary}
-        items={[
-          { label: t.tokens, value: s.tokens.toLocaleString(env.locale) },
-          { label: t.decisions, value: s.decisions.length },
-          { label: t.costPerDecision, value: s.costPerDecisionUSD === null ? t.noDecisions : fmt(s.costPerDecisionUSD) }
-        ]}
-      />
-      {s.claude && <Heading level={3}>{t.claudeTokens(s.claude.sessions)}</Heading>}
-      {kinds.length > 0 && <Bars items={kinds.map(([label, tokens, cost]) => ({ key: label, label: `${label} · ${compact(tokens)}`, value: fmt(cost), amount: cost }))} />}
-      {s.claude && (
-        <KeyValue
-          label={t.claudeTokens(s.claude.sessions)}
-          items={[
-            {
-              label: t.cacheHitRate,
-              value: s.cacheHitRate === null ? '-' : `${Math.round(s.cacheHitRate * 100)}%`,
-              tone: s.cacheHitRate !== null && s.cacheHitRate < 0.5 ? 'warning' : undefined
-            }
-          ]}
+        <Stat
+          label={t.costPerDecision}
+          value={s.costPerDecisionUSD === null ? '-' : fmt(s.costPerDecisionUSD)}
+          note={s.costPerDecisionUSD === null ? t.noDecisions : t.decisionsN(s.decisions.length)}
         />
-      )}
-      {s.claude && (
-        <Text muted size="xs">
-          {t.cacheHint}
-        </Text>
-      )}
+      </Grid>
       {s.unpriced > 0 && (
         <Callout tone="warning" title={t.unpricedTitle(s.unpriced)}>
           {t.unpricedHint}
         </Callout>
       )}
 
+      <Heading level={3}>{t.decisions}</Heading>
       <Table
         label={t.decisionsByType}
         columns={[
@@ -254,63 +190,40 @@ function Overview({ v }: { v: View }) {
         />
       )}
       {s.rejected.length > 0 && (
-        <Table
-          label={t.rejected}
-          maxHeight="md"
-          columns={[
-            { key: 'card', label: t.item, width: 'sm' },
-            { key: 'reason', label: t.reason }
-          ]}
-          rows={s.rejected.map((x, i) => ({ key: `${x.card}-${i}`, cells: { card: x.card, reason: x.reason } }))}
-        />
+        <Collapsible title={t.rejectedList(s.rejected.length)}>
+          <Table
+            label={t.rejected}
+            maxHeight="md"
+            columns={[
+              { key: 'card', label: t.item, width: 'sm' },
+              { key: 'reason', label: t.reason }
+            ]}
+            rows={s.rejected.map((x, i) => ({ key: `${x.card}-${i}`, cells: { card: x.card, reason: x.reason } }))}
+          />
+        </Collapsible>
       )}
 
-      {v.ids.length > 1 && <Heading level={3}>{t.topChats}</Heading>}
-      {v.ids.length > 1 && (
-        <Table
-          label={t.topChats}
-          columns={[
-            { key: 'title', label: t.session },
-            { key: 'where', label: t.workspace, hideBelow: 'sm' },
-            { key: 'cost', label: t.cost, align: 'end', width: 'sm' },
-            { key: 'time', label: t.time, align: 'end', width: 'xs', hideBelow: 'sm' }
+      {s.claude && <Heading level={3}>{t.claudeTokens(s.claude.sessions)}</Heading>}
+      {s.claude && (
+        <KeyValue
+          label={t.claudeTokens(s.claude.sessions)}
+          items={[
+            {
+              label: t.cacheHitRate,
+              value: s.cacheHitRate === null ? '-' : `${Math.round(s.cacheHitRate * 100)}%`,
+              tone: s.cacheHitRate !== null && s.cacheHitRate < 0.5 ? 'warning' : undefined
+            }
           ]}
-          rows={s.rows
-            .filter((r) => r.cost !== null)
-            .sort((a, b) => b.cost! - a.cost!)
-            .slice(0, TOP_CHATS)
-            .map((r) => ({
-              key: r.id,
-              cells: { title: r.title || '-', where: v.name(r.workspaceId), cost: (r.estimated ? '~' : '') + fmt(r.cost!), time: duration(r.durationMs) }
-            }))}
         />
       )}
-      <Table
-        label={t.sessions}
-        maxHeight="lg"
-        columns={[
-          { key: 'at', label: t.when, width: 'sm' },
-          { key: 'title', label: t.session },
-          { key: 'where', label: t.workspace, hideBelow: 'md' },
-          { key: 'cost', label: t.cost, align: 'end', width: 'sm' },
-          { key: 'time', label: t.time, align: 'end', width: 'xs', hideBelow: 'sm' },
-          { key: 'agent', label: t.agent, hideBelow: 'md' }
-        ]}
-        rows={s.rows.map((r) => ({
-          key: r.id,
-          cells: {
-            at: new Date(r.at).toLocaleString(env.locale, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }),
-            title: (r.empty ? `(${t.empty}) ` : '') + r.title,
-            where: v.name(r.workspaceId),
-            cost: r.cost === null ? '-' : (r.estimated ? '~' : '') + fmt(r.cost),
-            time: duration(r.durationMs),
-            agent: r.agent
-          }
-        }))}
-        emptyText={t.noSessions}
-      />
+      {kinds.length > 0 && <Bars items={kinds.map(([label, tokens, cost]) => ({ key: label, label: `${label} · ${compact(tokens)}`, value: fmt(cost), amount: cost }))} />}
+      {s.claude && (
+        <Text muted size="xs">
+          {t.cacheHint}
+        </Text>
+      )}
       <Text muted size="xs">
-        {t.footnote}
+        {t.seeCharts}
       </Text>
     </Stack>
   )
@@ -416,15 +329,18 @@ export default function Panel() {
   const c = withDefaults(read(config))
   const tracked = trackedIds(c, d.workspaces)
   const name = (id: string | null) => (id === NO_WORKSPACE ? t.noWorkspace : (d.workspaces.find((w) => w.id === id)?.name ?? id ?? '-'))
-  const sc = read(scope)
+  const f = withFilters(read(filters))
+  const change = (x: Partial<typeof f>) => update(filters, (old) => ({ ...withFilters(old), ...x }))
+  const sc = f.scope
   const all = d.workspaces.map((w) => w.id)
   // 'all': the tracked bots; 'everything': every workspace plus chats outside one; else one workspace.
   const ids = sc === 'everything' ? all : all.includes(sc) ? [sc] : tracked
   const shownScope = sc === 'everything' || all.includes(sc) ? sc : 'all'
-  const k = read(kind)
+  const k = f.kind
   const inScope = [...d.sessions, ...d.decisions].filter((x) => x.workspaceId && ids.includes(x.workspaceId))
   const list = periods(inScope, k)
-  const p = read(period) ?? list[0]
+  // A period saved by the other panel may not exist in this scope: show the newest then.
+  const p = f.period && list.includes(f.period) ? f.period : list[0]
   const conv = conversion(c, t)
   const fmt = (n: number) => money(n, conv.currency, env.locale)
   // The split only covers the period's runs, so ask for the days they span.
@@ -468,7 +384,7 @@ export default function Panel() {
               { value: 'everything', label: t.everything },
               ...[...tracked, ...all.filter((id) => !tracked.includes(id))].map((id) => ({ value: id, label: name(id) }))
             ]}
-            onChange={(x) => set(scope, x)}
+            onChange={(x) => change({ scope: x, period: null })}
           />
           <Select
             label={t.period}
@@ -477,19 +393,16 @@ export default function Panel() {
               { value: 'week', label: t.week },
               { value: 'month', label: t.month }
             ]}
-            onChange={(x) => {
-              set(kind, x as PeriodKind)
-              set(period, null)
-            }}
+            onChange={(x) => change({ kind: x as PeriodKind, period: null })}
           />
-          <Select label={t.which} value={p} options={list.map((x) => ({ value: x, label: t.periodLabel(x, k) }))} onChange={(x) => set(period, x)} />
+          <Select label={t.which} value={p} options={list.map((x) => ({ value: x, label: t.periodLabel(x, k) }))} onChange={(x) => change({ period: x })} />
         </Row>
       )}
       <Tabs label={t.title} defaultValue="overview">
-        <Tab value="overview" label={t.overview} icon="bar-chart-3">
+        <Tab value="overview" label={t.overview} icon="gauge">
           {v ? <Overview v={v} /> : <EmptyState icon="bot" title={t.noSessions} description={t.noSessionsHint} />}
         </Tab>
-        <Tab value="money" label={t.money} icon="pie-chart">
+        <Tab value="money" label={t.money} icon="layers">
           {v ? <Money v={v} /> : <EmptyState icon="bot" title={t.noSessions} />}
         </Tab>
         <Tab value="optimize" label={t.optimize} icon="lightbulb">
