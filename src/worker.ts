@@ -9,6 +9,7 @@ import type { DayBreakdown, Decision, MetricsData, Session } from './types'
 import { MAX_STEPS, type Step } from './attrib'
 import { localDay } from './aggregate'
 import { parseRun, type RunDetail } from './run'
+import { fetchRates, missingRange, type Rates } from './currency'
 import './protocol'
 
 // Read on each load so tests (and users) can point it elsewhere.
@@ -239,8 +240,31 @@ export async function loadMetrics(orca: OrcaWorkerApi): Promise<MetricsData> {
   return { workspaces: workspaces.filter((w) => used.has(w.id)), sessions: slim, decisions, truncated, errors, breakdowns: dayBreakdowns(sessions) }
 }
 
+// The ECB has no rate for weekends or for today before it publishes: after a fetch, wait this
+// long before asking again for the newest days.
+const REFETCH_MS = 6 * 3600_000
+
+/** Daily rates for a currency, cached in storage; on a network error the stored ones, marked stale. */
+export async function loadRates(orca: OrcaWorkerApi, currency: string, from: number, to: number): Promise<{ rates: Rates; stale: boolean; error: string | null }> {
+  const key = 'rates:' + currency
+  const stored: any = (await orca.storage.get(key).catch(() => null)) ?? {}
+  const rates: Rates = stored.rates ?? {}
+  const missing = missingRange(rates, from, to)
+  const oldest = Object.keys(rates).sort()[0]
+  const justAsked = stored.fetchedAt && Date.now() - stored.fetchedAt < REFETCH_MS && oldest && missing && missing[0] > oldest
+  if (!missing || justAsked) return { rates, stale: false, error: null }
+  try {
+    const fresh = { ...rates, ...(await fetchRates(currency, missing[0], missing[1])) }
+    await orca.storage.set(key, { rates: fresh, fetchedAt: Date.now() })
+    return { rates: fresh, stale: false, error: null }
+  } catch (e) {
+    return { rates, stale: true, error: (e as Error).message }
+  }
+}
+
 export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('metrics.load', () => loadMetrics(orca))
+  orca.panels.handle('metrics.rates', ({ currency, from, to }) => loadRates(orca, currency, from, to))
   orca.panels.handle('metrics.replay', async ({ sessionId }) => {
     const path = (await claudeTranscripts()).get(sessionId)
     const run = path ? await readRun(path) : null
