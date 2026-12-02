@@ -4,7 +4,7 @@ import { Attributor, chars, emptyOwn, toolCat, toolKey, type Attribution, type C
 import { cacheReadRatio, splitModelCost } from './pricing'
 import type { Breakdown, ClaudeCostSplit, ClaudeTokens, IdeaInputs } from './types'
 
-export type ClaudeCost = { costUSD: number; durationMs: number; lastReply: string; tokens: ClaudeTokens; split: ClaudeCostSplit }
+export type ClaudeCost = { costUSD: number; durationMs: number; lastReply: string; tokens: ClaudeTokens; split: ClaudeCostSplit; byModel: Record<string, number> }
 
 /** Claude Code writes `cost-state` lines, cumulative per process (`startTime`): a resumed
  *  session adds the last line of each process. */
@@ -30,10 +30,12 @@ export function parseClaudeTranscript(text: string): ClaudeCost | null {
   let durationMs = 0
   const tokens: ClaudeTokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
   const split: ClaudeCostSplit = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+  const byModel: Record<string, number> = {}
   for (const s of lastByProcess.values()) {
     costUSD += Number(s.totalCostUSD) || 0
     durationMs += Number(s.totalDuration) || 0
     for (const [model, m] of Object.entries<any>(s.modelUsage ?? {})) {
+      byModel[model] = (byModel[model] ?? 0) + (Number(m?.costUSD) || 0)
       const part = splitModelCost(model, m)
       for (const k of ['input', 'output', 'cacheRead', 'cacheWrite'] as const) split[k] += part[k]
       tokens.input += Number(m?.inputTokens) || 0
@@ -42,7 +44,7 @@ export function parseClaudeTranscript(text: string): ClaudeCost | null {
       tokens.cacheWrite += Number(m?.cacheCreationInputTokens) || 0
     }
   }
-  return { costUSD, durationMs, lastReply: lastReply.slice(0, 120), tokens, split }
+  return { costUSD, durationMs, lastReply: lastReply.slice(0, 120), tokens, split, byModel }
 }
 
 export type RunDetail = {
@@ -52,13 +54,20 @@ export type RunDetail = {
   durationMs: number
   lastReply: string
   firstPrompt: string
+  /** Ticket keys (like PROJ-A1B2) in what the user typed, most mentioned first. */
+  keys: string[]
   startedAt: number
   tokens: ClaudeTokens
   split: ClaudeCostSplit
   breakdown: Breakdown
   ideas: IdeaInputs
   steps: Step[]
-  subagents: { type: string; usd: number }[]
+  /** One per subagent the run started, with what it was asked to do. */
+  subagents: { type: string; description: string; usd: number; toolUseId?: string }[]
+  /** What the run itself cost, without its subagents. */
+  mainUSD: number
+  /** USD per weight unit of each model the run used, from its exact cost when known. */
+  perWeight: Record<string, number>
   /** USD per weight unit. */
   scale: number
 }
@@ -97,7 +106,20 @@ function usageOf(ms: number, model: string, u: any): CallUsage {
   return { ms, model, input: Number(u.input_tokens) || 0, cw5, cw1, cr: Number(u.cache_read_input_tokens) || 0, output: Number(u.output_tokens) || 0 }
 }
 
-type Calls = { at: Attribution; firstPrompt: string; startedAt: number; endedAt: number; tokens: ClaudeTokens }
+type Calls = { at: Attribution; firstPrompt: string; keys: string[]; startedAt: number; endedAt: number; tokens: ClaudeTokens; byModel: Record<string, number> }
+
+/** A ticket key as trackers write it: PROJ-123, PROJ-A1B2. Upper case only, so gc-api is not one;
+ *  3 to 6 after the dash, so CA-01, PT-BR and DO-SISTEMA are not either (shortcut: drops PROJ-12). */
+const KEY = /\b[A-Z][A-Z0-9]{1,9}-[A-Z0-9]{3,6}\b/g
+
+/** What the person asked, without what was put before it: slash-command echoes, pasted-content
+ *  wrappers and Orca's `[Orca: ...] <<< ... >>>` context blocks. */
+export const cleanPrompt = (t: string) =>
+  t
+    .replace(/<(command|local-command)-[\w-]+>[\s\S]*?<\/\1-[\w-]+>/g, '')
+    .replace(/<\/?pasted_content[^>]*>/g, '')
+    .replace(/\[Orca:[^\]]*\]\s*(?:<<<[\s\S]*?>>>)?/g, '')
+    .trim()
 
 /** Every model call in one transcript, each reply counted once by message id. */
 function readCalls(text: string): Calls {
@@ -106,6 +128,7 @@ function readCalls(text: string): Calls {
   const usage = new Map<string, CallUsage>()
   let lastId = ''
   let firstPrompt: string | null = null
+  const keys = new Map<string, number>()
   let startedAt = 0
   let endedAt = 0
   for (const l of text.split('\n')) {
@@ -123,9 +146,12 @@ function readCalls(text: string): Calls {
     }
     const c = d.message?.content
     if (d.type === 'user') {
-      if (firstPrompt === null && !d.isMeta && (typeof c === 'string' || Array.isArray(c))) {
+      if (!d.isMeta && (typeof c === 'string' || Array.isArray(c))) {
         const t = typeof c === 'string' ? c : c.map((x: any) => (x?.type === 'text' ? x.text : '')).join(' ')
-        if (t.trim()) firstPrompt = t.trim()
+        for (const k of t.match(KEY) ?? []) keys.set(k, (keys.get(k) ?? 0) + 1)
+        // Slash commands and their echoes say nothing about what the chat is for.
+        const said = cleanPrompt(t)
+        if (firstPrompt === null && said && !said.startsWith('Caveat:')) firstPrompt = said
       }
       if (typeof c === 'string') at.add('Prompts', 'Messages', c.length)
       else if (Array.isArray(c)) {
@@ -156,13 +182,16 @@ function readCalls(text: string): Calls {
     usage.set(id, u)
   }
   const tokens: ClaudeTokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+  // Weight per model, as the attribution counts it: fresh input units of that model's own price.
+  const byModel: Record<string, number> = {}
   for (const u of usage.values()) {
+    byModel[u.model] = (byModel[u.model] ?? 0) + u.input + 1.25 * u.cw5 + 2 * u.cw1 + cacheReadRatio(u.model) * u.cr + 5 * u.output
     tokens.input += u.input
     tokens.output += u.output
     tokens.cacheRead += u.cr
     tokens.cacheWrite += u.cw5 + u.cw1
   }
-  return { at: at.finish(), firstPrompt: firstPrompt ?? '', startedAt, endedAt, tokens }
+  return { at: at.finish(), firstPrompt: firstPrompt ?? '', keys: [...keys].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k]) => k), startedAt, endedAt, tokens, byModel }
 }
 
 /** Keeps the 12 largest keys of each category and folds the rest into `<cat>|other`; the shell
@@ -193,21 +222,32 @@ function cut(items: Record<string, [number, number]>): Breakdown {
 export const isIdeaKey = (k: string) => /^Shell output\|(sed|cat|head|tail|gh .*)$/.test(k)
 
 /** A run from its main transcript and its subagents' transcripts. Null when no call was priced. */
-export function parseRun(main: string, subagents: { type: string; text: string }[]): RunDetail | null {
+export type SubagentText = { type: string; description?: string; toolUseId?: string; text: string }
+
+export function parseRun(main: string, subagents: SubagentText[]): RunDetail | null {
   const run = readCalls(main)
   const exact = parseClaudeTranscript(main)
   if (!run.at.calls && !exact) return null
-  const subs = subagents.map((s) => ({ type: s.type || 'agent', w: readCalls(s.text).at.weight }))
-  const weight = run.at.weight + subs.reduce((t, s) => t + s.w, 0)
+  const subs = subagents.map((s) => ({ type: s.type || 'agent', description: s.description ?? '', toolUseId: s.toolUseId, calls: readCalls(s.text) }))
+  const weight = run.at.weight + subs.reduce((t, s) => t + s.calls.at.weight, 0)
   const costUSD = exact?.costUSD ?? weight * ESTIMATE_USD_PER_WEIGHT
-  const scale = weight ? costUSD / weight : 0
+  const flat = weight ? costUSD / weight : 0
+  // A weight unit is one fresh input token of its own model, and models differ in price: each model's
+  // weight pays that model's exact cost; a model the cost line lacks pays the run's average.
+  const modelW: Record<string, number> = {}
+  for (const c of [run, ...subs.map((s) => s.calls)]) for (const [m, w] of Object.entries(c.byModel)) modelW[m] = (modelW[m] ?? 0) + w
+  const perW = (m: string) => (exact?.byModel[m] && modelW[m] ? exact.byModel[m] / modelW[m] : flat)
+  const agents = subs.map((s) => ({ type: s.type, description: s.description, ...(s.toolUseId ? { toolUseId: s.toolUseId } : {}), usd: Object.entries(s.calls.byModel).reduce((t, [m, w]) => t + w * perW(m), 0) }))
+  // The run itself pays the rest, so its parts and its subagents still add up to the exact cost.
+  const mainUSD = Math.max(0, costUSD - agents.reduce((t, a) => t + a.usd, 0))
+  const scale = run.at.weight ? mainUSD / run.at.weight : 0
   const items: Record<string, [number, number]> = {}
   for (const [k, v] of Object.entries(run.at.items)) items[k] = [v[0] * scale, v[1] * scale]
-  const subagentsUSD = new Map<string, number>()
-  for (const s of subs) subagentsUSD.set(s.type, (subagentsUSD.get(s.type) ?? 0) + s.w * scale)
-  for (const [type, usd] of subagentsUSD) items['Subagents|' + type] = [usd, usd]
+  const byType = new Map<string, number>()
+  for (const a of agents) byType.set(a.type, (byType.get(a.type) ?? 0) + a.usd)
+  for (const [type, usd] of byType) items['Subagents|' + type] = [usd, usd]
   // A cost line with no call to split it over (e.g. only a title was generated): keep it whole.
-  if (!weight && costUSD > 0) items['Unexplained growth|-'] = [costUSD, costUSD]
+  if (!run.at.weight && mainUSD > 0) items['Unexplained growth|-'] = [mainUSD, mainUSD]
   const f = run.at.first
   let cacheRewriteUSD = 0
   if (f && f.cw5 + f.cw1 > (f.input + f.cw5 + f.cw1 + f.cr) / 2) {
@@ -221,6 +261,7 @@ export function parseRun(main: string, subagents: { type: string; text: string }
     durationMs: exact?.durationMs ?? Math.max(0, run.endedAt - run.startedAt),
     lastReply,
     firstPrompt: run.firstPrompt.slice(0, 200),
+    keys: run.keys,
     startedAt: run.startedAt,
     tokens: exact?.tokens ?? run.tokens,
     split: exact?.split ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
@@ -233,7 +274,9 @@ export function parseRun(main: string, subagents: { type: string; text: string }
       calls: run.at.calls
     },
     steps: run.at.steps,
-    subagents: [...subagentsUSD].map(([type, usd]) => ({ type, usd })),
+    subagents: agents,
+    mainUSD,
+    perWeight: Object.fromEntries(Object.keys(modelW).map((m) => [m, perW(m)])),
     scale
   }
 }
@@ -251,4 +294,73 @@ function lastText(text: string): string {
     }
   }
   return last.slice(0, 120)
+}
+
+export type PromptCost = { at: number; text: string; usd: number; agentsUSD: number; calls: number }
+
+/** What the person typed, or null for lines that are not a prompt (tool results, hook context,
+ *  compaction summaries, interruptions). A slash command reads as `/name args`. */
+function promptText(d: any): string | null {
+  if (d.type !== 'user' || d.isMeta || d.isCompactSummary) return null
+  const c = d.message?.content
+  const t = typeof c === 'string' ? c : Array.isArray(c) ? c.map((x: any) => (x?.type === 'text' ? x.text : '')).join(' ') : ''
+  const cmd = /<command-name>([^<]*)<\/command-name>/.exec(t)
+  if (cmd) return `${cmd[1].trim()} ${/<command-args>([\s\S]*?)<\/command-args>/.exec(t)?.[1]?.trim() ?? ''}`.trim()
+  const said = cleanPrompt(t)
+  return !said || said.startsWith('Caveat:') || said.startsWith('[Request interrupted') ? null : said
+}
+
+/** A chat split by prompt: every model call and every agent it started counts for the prompt it
+ *  answered, so a prompt costs what it took to answer it, a context grown by earlier ones included.
+ *  The parts are scaled to the chat's exact cost. Null when the run has no priced call. */
+export function promptCosts(main: string, subagents: SubagentText[]): { prompts: PromptCost[]; costUSD: number; estimated: boolean } | null {
+  const run = parseRun(main, subagents)
+  if (!run) return null
+  const prompts: PromptCost[] = []
+  const turnOfCall = new Map<string, number>()
+  const usage = new Map<string, CallUsage>()
+  const turnOfTool = new Map<string, number>()
+  for (const l of main.split('\n')) {
+    if (!l) continue
+    let d: any
+    try {
+      d = JSON.parse(l)
+    } catch {
+      continue
+    }
+    const text = promptText(d)
+    if (text !== null) {
+      prompts.push({ at: d.timestamp ? Date.parse(d.timestamp) : 0, text: text.slice(0, 200), usd: 0, agentsUSD: 0, calls: 0 })
+      continue
+    }
+    const m = d.type === 'assistant' ? d.message : null
+    if (!m) continue
+    // Calls before the first prompt (start-up) count for the first one.
+    const turn = Math.max(0, prompts.length - 1)
+    if (Array.isArray(m.content)) for (const b of m.content) if (b?.type === 'tool_use') turnOfTool.set(b.id, turn)
+    if (!m.usage || !m.model || m.model === '<synthetic>') continue
+    const id = m.id ?? d.uuid
+    if (!turnOfCall.has(id)) turnOfCall.set(id, turn)
+    usage.set(id, usageOf(0, m.model, m.usage))
+  }
+  if (!prompts.length) prompts.push({ at: run.startedAt, text: run.firstPrompt || '-', usd: 0, agentsUSD: 0, calls: 0 })
+  const flat = run.scale
+  for (const [id, u] of usage) {
+    const p = prompts[turnOfCall.get(id)!]
+    p.usd += (u.input + 1.25 * u.cw5 + 2 * u.cw1 + cacheReadRatio(u.model) * u.cr + 5 * u.output) * (run.perWeight[u.model] ?? flat)
+    p.calls++
+  }
+  for (const a of run.subagents) {
+    const p = prompts[(a.toolUseId && turnOfTool.get(a.toolUseId)) ?? prompts.length - 1] ?? prompts[prompts.length - 1]
+    p.usd += a.usd
+    p.agentsUSD += a.usd
+  }
+  // Costs no call explains (titles, summaries Claude Code made in the background) spread pro rata.
+  const sum = prompts.reduce((t, p) => t + p.usd, 0)
+  const k = sum > 0 ? run.costUSD / sum : 0
+  for (const p of prompts) {
+    p.usd *= k
+    p.agentsUSD *= k
+  }
+  return { prompts, costUSD: run.costUSD, estimated: run.estimated }
 }

@@ -45,11 +45,10 @@
   "contributes": {
     "panels": [
       {
-        "id": "bot-spend-tracker",
-        "title": "Bot Spend Tracker",
+        "id": "bot-spend-charts",
+        "title": "Bot spend",
         "icon": "bar-chart-3",
-        "entry": "src/panel.tsx",
-        "ui": "components"
+        "entry": "panel/charts.html"
       }
     ]
   },
