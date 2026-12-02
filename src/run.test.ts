@@ -58,6 +58,13 @@ test('a cold first call is a cache rewrite, a warm one is not', () => {
   assert.equal(parseRun(warm, [])!.ideas.cacheRewriteUSD, 0)
 })
 
+test('keeps the exact cost of a run whose calls carry no usage', () => {
+  const r = parseRun([main[0], main[4]].join('\n'), [])!
+  near(r.costUSD, 0.6)
+  assert.equal(r.estimated, false)
+  near(total(r), 0.6)
+})
+
 test('nothing priced is no run', () => {
   assert.equal(parseRun(line({ type: 'user', message: { content: 'hi' } }), []), null)
 })

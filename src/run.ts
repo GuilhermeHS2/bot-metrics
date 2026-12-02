@@ -195,10 +195,10 @@ export const isIdeaKey = (k: string) => /^Shell output\|(sed|cat|head|tail|gh .*
 /** A run from its main transcript and its subagents' transcripts. Null when no call was priced. */
 export function parseRun(main: string, subagents: { type: string; text: string }[]): RunDetail | null {
   const run = readCalls(main)
-  if (!run.at.calls) return null
+  const exact = parseClaudeTranscript(main)
+  if (!run.at.calls && !exact) return null
   const subs = subagents.map((s) => ({ type: s.type || 'agent', w: readCalls(s.text).at.weight }))
   const weight = run.at.weight + subs.reduce((t, s) => t + s.w, 0)
-  const exact = parseClaudeTranscript(main)
   const costUSD = exact?.costUSD ?? weight * ESTIMATE_USD_PER_WEIGHT
   const scale = weight ? costUSD / weight : 0
   const items: Record<string, [number, number]> = {}
@@ -206,6 +206,8 @@ export function parseRun(main: string, subagents: { type: string; text: string }
   const subagentsUSD = new Map<string, number>()
   for (const s of subs) subagentsUSD.set(s.type, (subagentsUSD.get(s.type) ?? 0) + s.w * scale)
   for (const [type, usd] of subagentsUSD) items['Subagents|' + type] = [usd, usd]
+  // A cost line with no call to split it over (e.g. only a title was generated): keep it whole.
+  if (!weight && costUSD > 0) items['Unexplained growth|-'] = [costUSD, costUSD]
   const f = run.at.first
   let cacheRewriteUSD = 0
   if (f && f.cw5 + f.cw1 > (f.input + f.cw5 + f.cw1 + f.cr) / 2) {
