@@ -6,6 +6,11 @@ export type ClaudeTokens = { input: number; output: number; cacheRead: number; c
 /** The same split in USD. Sums to the session's exact cost (minus web search requests). */
 export type ClaudeCostSplit = ClaudeTokens
 
+/** Money per `category|key` of a run's context, in USD: [paid when it was added, total]. */
+export type Breakdown = Record<string, [number, number]>
+/** Per-run money facts the savings ideas need beyond the breakdown, in USD. */
+export type IdeaInputs = { longTailUSD: number; cacheRewriteUSD: number; startupTokens: number; compactions: number; calls: number }
+
 /** One agent session from Orca's Agent Session History. */
 export type Session = {
   id: string
@@ -23,6 +28,9 @@ export type Session = {
   claudeCostSplit?: ClaudeCostSplit | null
   /** Claude only: the start of the final reply, to spot runs with nothing to do. */
   lastReply: string | null
+  /** Claude only, 0.6.0 on: where the money went and inputs for savings ideas. Kept in storage, not sent to the panel. */
+  breakdown?: Breakdown | null
+  ideas?: IdeaInputs | null
 }
 
 /** One line of <workspace>/.orca-metrics/decisions.jsonl, written by the bot itself. */

@@ -5,8 +5,8 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { ClaudeCostSplit, ClaudeTokens, Decision, MetricsData, Session } from './types'
-import { splitModelCost } from './pricing'
+import type { Decision, MetricsData, Session } from './types'
+import { parseClaudeTranscript, type ClaudeCost } from './run'
 import './protocol'
 
 const CLAUDE_DIR = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
@@ -40,47 +40,6 @@ async function writeArchive(orca: OrcaWorkerApi, sessions: Session[], days: Map<
   for (const [key, list] of byDay) if (days.get(key) !== JSON.stringify(list)) await orca.storage.set(key, list)
   // 0.1.0 and 0.2.0 kept one key; drop it once its sessions live in day keys.
   if ((await orca.storage.keys()).includes(LEGACY_ARCHIVE)) await orca.storage.delete(LEGACY_ARCHIVE)
-}
-
-export type ClaudeCost = { costUSD: number; durationMs: number; lastReply: string; tokens: ClaudeTokens; split: ClaudeCostSplit }
-
-/** Claude Code writes `cost-state` lines, cumulative per process (`startTime`): a resumed
- *  session adds the last line of each process. */
-export function parseClaudeTranscript(text: string): ClaudeCost | null {
-  let lastReply = ''
-  const lastByProcess = new Map<number, any>()
-  for (const line of text.split('\n')) {
-    if (!line) continue
-    let d: any
-    try {
-      d = JSON.parse(line)
-    } catch {
-      continue
-    }
-    if (d.type === 'cost-state') lastByProcess.set(d.startTime ?? 0, d)
-    if (d.type === 'assistant' && Array.isArray(d.message?.content)) {
-      const t = d.message.content.filter((c: any) => c?.type === 'text').map((c: any) => c.text).join('\n')
-      if (t.trim()) lastReply = t
-    }
-  }
-  if (!lastByProcess.size) return null
-  let costUSD = 0
-  let durationMs = 0
-  const tokens: ClaudeTokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
-  const split: ClaudeCostSplit = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
-  for (const s of lastByProcess.values()) {
-    costUSD += Number(s.totalCostUSD) || 0
-    durationMs += Number(s.totalDuration) || 0
-    for (const [model, m] of Object.entries<any>(s.modelUsage ?? {})) {
-      const part = splitModelCost(model, m)
-      for (const k of ['input', 'output', 'cacheRead', 'cacheWrite'] as const) split[k] += part[k]
-      tokens.input += Number(m?.inputTokens) || 0
-      tokens.output += Number(m?.outputTokens) || 0
-      tokens.cacheRead += Number(m?.cacheReadInputTokens) || 0
-      tokens.cacheWrite += Number(m?.cacheCreationInputTokens) || 0
-    }
-  }
-  return { costUSD, durationMs, lastReply: lastReply.slice(0, 120), tokens, split }
 }
 
 /** Lines are written by a bot: anything malformed is skipped, every field coerced to text. */
