@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "bot-spend-tracker",
   "name": "Bot Spend Tracker",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Cost, time and results of your Orca bots per week or month, where the money goes, and savings ideas, in any currency. Exact cost for Claude Code; token-based estimates for other agents.",
   "author": {
     "name": "GuilhermeHS2",
