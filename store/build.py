@@ -1,7 +1,8 @@
 # Builds the store cover, screenshots and icon from panel shots of the demo scenarios.
-# 1. Hide Orca's window, then for each scenario and theme:
-#    orca plugin shot . --scenario <allBots|reviewBot|month> --theme <dark|light> \
-#      --width 560 --height 1000 --out .orca/store/<scenario>-<theme>.png
+# 1. Feed the panel the demo sessions of src/panel.check.ts (an html panel takes no --scenario),
+#    hide Orca's window and shoot allBots-light (Spend, week), reviewBot-dark (Diagnostics, PR review bot)
+#    and month-dark (Spend, month) with orca plugin shot <key> --panel bot-spend-charts --width 560
+#    --out .orca/store/<name>.png
 # 2. python3 store/build.py   (needs Pillow; macOS system fonts)
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
@@ -98,15 +99,15 @@ def screenshot(name, shot, theme, title, lines):
 
 
 OUT.mkdir(exist_ok=True)
-screenshot("screenshot-bot.png", "reviewBot-dark", "dark", "What each bot costs, and why it rejects",
-           ["Exact Claude Code cost per run, week or month", "Runs that found nothing to do", "Rejections grouped by reason"])
-screenshot("screenshot-all.png", "allBots-light", "light", "Every bot and agent in one week",
-           ["Cost per logged decision", "Claude Code cache reads and writes, in USD", "Other agents priced by tokens"])
+screenshot("screenshot-bot.png", "reviewBot-dark", "dark", "Why a bot costs what it does",
+           ["Savings ideas ranked by what they would save", "Runs that found nothing to do", "Cost per logged decision"])
+screenshot("screenshot-all.png", "allBots-light", "light", "Every bot and chat in one week",
+           ["Cost per day and by token kind", "Spend by bot, chat, workspace or project", "Search a chat or ticket to see what it cost"])
 screenshot("screenshot-month.png", "month-dark", "dark", "Month by month",
-           ["Switch between week and month", "Pick which bots and workspaces count", "English or Portuguese"])
+           ["Switch between week and month", "Exact Claude Code cost, other agents by tokens", "Any currency, English or Portuguese"])
 
 cover = background(1600, 1000, "dark")
-text_block(cover, "dark", 90, 230, "Bot Spend Tracker", ["What your Orca bots cost", "What they decide, and why"], 640)
+text_block(cover, "dark", 90, 230, "Bot Spend Tracker", ["What your Orca bots and chats cost", "Where the money goes, and how to save"], 640)
 paste_card(cover, "allBots-light", 820, 90, 820)
 paste_card(cover, "reviewBot-dark", 1130, 150, 820)
 save(cover, "cover.png", 1024)
