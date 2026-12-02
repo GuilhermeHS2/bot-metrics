@@ -103,7 +103,7 @@ orca plugin dev watch . --check
 orca plugin test . --json
 ```
 
-The store images in `store/` come from demo data (`demo/` and `src/panel.check.ts`), never from real bots. To rebuild them, hide Orca's window, shoot each scenario (`allBots`, `reviewBot`, `month`) with `orca plugin shot . --scenario <name> --theme <dark|light> --width 560 --height 1000 --out .orca/store/<name>-<theme>.png`, then run `python3 store/build.py` (needs Pillow).
+The store images in `store/` come from demo data (`demo/` and the sessions in `src/panel.check.ts`), never from real bots. The panel is an html panel, which `orca plugin shot --scenario` does not render, so feed it those sessions, hide Orca's window, shoot the three views listed in `store/build.py`, then run `python3 store/build.py` (needs Pillow).
 
 ## Credits
 

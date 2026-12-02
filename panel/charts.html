@@ -136,15 +136,21 @@
   .tok .legend { margin-top: 0; }
 
   /* Per day, a week on a wide panel: one cube per day in tints of the accent; days to come are dashed */
-  .stage { position: relative; height: 214px; perspective: 1100px; perspective-origin: 40% -40%; margin: 0 4px; }
-  .world { position: absolute; left: 20px; right: 0; bottom: 34px; height: 150px; transform-style: preserve-3d; transform: rotateX(-12deg) rotateY(-11deg); }
+  .stage { position: relative; height: 236px; overflow: hidden; perspective: 1100px; perspective-origin: 40% -40%; margin: 0 4px; cursor: grab; touch-action: pan-y; user-select: none; -webkit-user-select: none; border-radius: 8px; }
+  .stage.drag { cursor: grabbing; }
+  .stage:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+  .world { position: absolute; left: 20px; right: 0; bottom: 50px; height: 150px; transform-style: preserve-3d; transform: rotateX(-12deg) rotateY(-11deg); }
+  @media (prefers-reduced-motion: no-preference) { .stage:not(.drag) .world { transition: transform .45s cubic-bezier(.2,.8,.2,1); } }
   .avg { position: absolute; left: -14px; right: -6px; height: 0; border-top: 1px dashed var(--neu); transform: translateZ(16px); }
-  .avgl { position: absolute; right: 6px; font-size: 11px; font-weight: 550; color: var(--label-2); }
+  .avgl { position: absolute; right: 0; transform: translateZ(16px); white-space: nowrap; font-size: 11px; font-weight: 550; color: var(--label-2); }
   .cube { position: absolute; bottom: 0; width: 30px; transform-style: preserve-3d; transform-origin: bottom; }
   .cube .f { position: absolute; display: block; }
   .cube .fr { inset: 0; transform: translateZ(15px); border-radius: 2px 2px 0 0; background: var(--blue); }
   .cube .bk { inset: 0; transform: translateZ(-15px); background: var(--blue-d); }
   .cube .rt { top: 0; bottom: 0; left: 0; width: 30px; transform: rotateY(90deg) translateZ(15px); background: var(--blue-d); }
+  .cube .lf { top: 0; bottom: 0; left: 0; width: 30px; transform: rotateY(-90deg) translateZ(15px); background: var(--blue-d); }
+  .orbit { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 6px; font-size: 12px; color: var(--label-2); }
+  .orbit .ph { width: 14px; height: 14px; }
   .cube .tp { left: 0; width: 30px; height: 30px; top: calc(50% - 15px); background: var(--blue-3); }
   .cube.ghost .f { background: transparent; border: 1px dashed var(--neu); }
   .cube .vl { position: absolute; left: 50%; bottom: 100%; transform: translate(-50%, -12px) translateZ(15px); font-size: 11px; font-weight: 700; white-space: nowrap; }
@@ -333,7 +339,7 @@ const L = pt ? {
   empty: 'Nenhum gasto neste período.', loading: 'Lendo as sessões…', failed: 'Não deu para ler as sessões: ', noRates: (c) => `Sem cotação de ${c}: valores em USD.`,
   seeDiag: 'Por que gastou isso: decisões, runs vazias, onde foi o dinheiro e ideias para economizar ›',
   tabs: { spend: 'Gastos', diag: 'Diagnóstico' }, sections: 'Seções', settings: 'Ajustes', close: 'Voltar (Esc)', showLess: 'Mostrar menos', saving: 'Salvando…', saved: 'Salvo', saveFailed: 'Não deu para salvar',
-  avgDay: (v) => `média ${v}/dia`, top: 'Pico', hot: (i, v, p, n) => `<b>#${i} custou ${v} (${p}% do chat)</b> em ${n}.`, lgdH: 'altura = custo', lgdW: 'largura = nº de chamadas', lgdHot: 'mais caro', ctxUpTo: (v) => `contexto até ${v}`,
+  avgDay: (v) => `média ${v}/dia`, orbitHint: 'Arraste o gráfico (ou use as setas) para girar.', orbitReset: 'Voltar ao ângulo padrão', orbitAria: 'Use as setas para girar e Home para voltar.', top: 'Pico', hot: (i, v, p, n) => `<b>#${i} custou ${v} (${p}% do chat)</b> em ${n}.`, lgdH: 'altura = custo', lgdW: 'largura = nº de chamadas', lgdHot: 'mais caro', ctxUpTo: (v) => `contexto até ${v}`,
   setPrice: 'Definir preço', avgChat: 'Média por chat', chatsT: 'Chats', biggest: (v) => `maior: ${v}`, inWs: (n) => `em ${n} workspace${n === 1 ? '' : 's'}`,
   emptyNotSaved: 'Vazia: não foi salva (casaria com toda run).', patternOk: 'Válida e salva.', badNumber: 'Número inválido (use 5,42): não foi salvo.',
   filterWs: (n) => `Filtrar ${n} workspaces`, sessionsN: (n) => `${n} sess${n === 1 ? 'ão' : 'ões'}`, restore: 'Restaurar', restoreHint: 'Cada botão desfaz só aquele item.', noWs: 'Nenhum workspace com esse nome.',
@@ -377,7 +383,7 @@ const L = pt ? {
   empty: 'Nothing spent this period.', loading: 'Reading sessions…', failed: 'Could not read sessions: ', noRates: (c) => `No ${c} rates: amounts in USD.`,
   seeDiag: 'Why it cost that: decisions, empty runs, where the money went and ideas to save ›',
   tabs: { spend: 'Spend', diag: 'Diagnostics' }, sections: 'Sections', settings: 'Settings', close: 'Back (Esc)', showLess: 'Show fewer', saving: 'Saving…', saved: 'Saved', saveFailed: 'Could not save',
-  avgDay: (v) => `avg ${v}/day`, top: 'Peak', hot: (i, v, p, n) => `<b>#${i} cost ${v} (${p}% of the chat)</b> over ${n}.`, lgdH: 'height = cost', lgdW: 'width = number of calls', lgdHot: 'dearest', ctxUpTo: (v) => `context up to ${v}`,
+  avgDay: (v) => `avg ${v}/day`, orbitHint: 'Drag the chart (or use the arrow keys) to turn it.', orbitReset: 'Back to the default angle', orbitAria: 'Use the arrow keys to turn it and Home to reset.', top: 'Peak', hot: (i, v, p, n) => `<b>#${i} cost ${v} (${p}% of the chat)</b> over ${n}.`, lgdH: 'height = cost', lgdW: 'width = number of calls', lgdHot: 'dearest', ctxUpTo: (v) => `context up to ${v}`,
   setPrice: 'Set a price', avgChat: 'Per chat', chatsT: 'Chats', biggest: (v) => `largest: ${v}`, inWs: (n) => `in ${n} workspace${n === 1 ? '' : 's'}`,
   emptyNotSaved: 'Empty: not saved (it would match every run).', patternOk: 'Valid and saved.', badNumber: 'Invalid number (use 5.42): not saved.',
   filterWs: (n) => `Filter ${n} workspaces`, sessionsN: (n) => `${n} session${n === 1 ? '' : 's'}`, restore: 'Reset', restoreHint: 'Each button resets only that item.', noWs: 'No workspace with that name.',
@@ -575,13 +581,59 @@ function cubes(width, points, avg, { label, full }, money, short) {
   const stage = document.createElement('div')
   stage.className = 'stage'
   stage.setAttribute('role', 'img')
-  stage.setAttribute('aria-label', points.map((p) => `${full(p.key)}: ${money(p.value)}`).join('; '))
+  stage.setAttribute('aria-label', points.map((p) => `${full(p.key)}: ${money(p.value)}`).join('; ') + '. ' + L.orbitAria)
+  stage.tabIndex = 0
   const a = avg / max * H
-  stage.innerHTML = `<div class="world">${avg > 0 ? `<div class="avg" style="bottom:${a}px"></div>` : ''}${points.map((p, i) => {
+  stage.innerHTML = `<div class="world">${avg > 0 ? `<div class="avg" style="bottom:${a}px"></div><span class="avgl num" style="bottom:${a + 6}px">${L.avgDay(short(avg))}</span>` : ''}${points.map((p, i) => {
     const ghost = p.key > now, h = ghost ? 26 : Math.max(4, (p.value / max) * H)
-    return `<div class="cube${ghost ? ' ghost' : ''}" style="left:${4 + i * slot}px;height:${h}px;animation-delay:${100 + i * 60}ms"><i class="f bk"></i><i class="f rt"></i><i class="f fr"></i><i class="f tp" style="transform:rotateX(90deg) translateZ(${h / 2}px)"></i>${!ghost && p.value > 0 ? `<span class="vl num">${short(p.value)}</span>` : ''}<span class="dl">${label(p.key)}</span></div>`
-  }).join('')}</div>${avg > 0 ? `<span class="avgl num" style="bottom:${34 + a + 6}px">${L.avgDay(short(avg))}</span>` : ''}`
-  return stage
+    return `<div class="cube${ghost ? ' ghost' : ''}" style="left:${4 + i * slot}px;height:${h}px;animation-delay:${100 + i * 60}ms"><i class="f bk"></i><i class="f lf"></i><i class="f rt"></i><i class="f fr"></i><i class="f tp" style="transform:rotateX(90deg) translateZ(${h / 2}px)"></i>${!ghost && p.value > 0 ? `<span class="vl num">${short(p.value)}</span>` : ''}<span class="dl">${label(p.key)}</span></div>`
+  }).join('')}</div>`
+  return orbitable(stage)
+}
+// Turning the week: drag (mouse, pen, or sideways on touch so the page still scrolls), arrow keys, Home or a double click to reset.
+// Kept between redraws; clamped so the bars stay readable and the open bottom never shows.
+const ORBIT0 = { x: -12, y: -11 }
+let orbit = { ...ORBIT0 }
+function orbitable(stage) {
+  const world = stage.firstElementChild
+  const wrap = document.createElement('div')
+  const bar = Object.assign(document.createElement('div'), { className: 'orbit' })
+  const reset = Object.assign(document.createElement('button'), { type: 'button', className: 'link', textContent: L.orbitReset })
+  bar.innerHTML = `${ic('arrows-clockwise', 14)}<span>${L.orbitHint}</span>`
+  bar.append(reset)
+  wrap.append(stage, bar)
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v))
+  const set = (x, y) => {
+    orbit = { x: clamp(x, -40, -4), y: clamp(y, -35, 35) }
+    // Turned, the near end comes at the reader: shrink a little so it stays inside the card.
+    const k = 1 - Math.abs(orbit.y - ORBIT0.y) / 260 - Math.abs(orbit.x - ORBIT0.x) / 400
+    world.style.transform = `rotateX(${orbit.x}deg) rotateY(${orbit.y}deg)` + (k < 1 ? ` scale3d(${k.toFixed(3)},${k.toFixed(3)},${k.toFixed(3)})` : '')
+    reset.hidden = orbit.x === ORBIT0.x && orbit.y === ORBIT0.y
+  }
+  set(orbit.x, orbit.y)
+  let from = null
+  stage.onpointerdown = (e) => { if (e.button === 0) from = { px: e.clientX, py: e.clientY, ...orbit, moved: false } }
+  stage.onpointermove = (e) => {
+    if (!from) return
+    const dx = e.clientX - from.px, dy = e.clientY - from.py
+    if (!from.moved && Math.hypot(dx, dy) < 4) return
+    if (!from.moved) { from.moved = true; stage.classList.add('drag'); stage.setPointerCapture(e.pointerId) }
+    set(from.x - dy * 0.3, from.y + dx * 0.4)
+  }
+  stage.onpointerup = stage.onpointercancel = () => { from = null; stage.classList.remove('drag') }
+  stage.ondblclick = () => set(ORBIT0.x, ORBIT0.y)
+  stage.onkeydown = (e) => {
+    const k = e.key, d = e.shiftKey ? 15 : 5
+    if (k === 'ArrowLeft') set(orbit.x, orbit.y - d)
+    else if (k === 'ArrowRight') set(orbit.x, orbit.y + d)
+    else if (k === 'ArrowUp') set(orbit.x - d, orbit.y)
+    else if (k === 'ArrowDown') set(orbit.x + d, orbit.y)
+    else if (k === 'Home' || k === 'Escape') set(ORBIT0.x, ORBIT0.y)
+    else return
+    e.preventDefault()
+  }
+  reset.onclick = () => { set(ORBIT0.x, ORBIT0.y); stage.focus({ preventScroll: true }) }
+  return wrap
 }
 // History as a line: the running period dashed, its peak named.
 function line(width, points, cur, running, { label, full, every }, money, short) {

@@ -14,26 +14,26 @@
   "icon": "store/icon.png",
   "cover": {
     "path": "store/cover.png",
-    "alt": "Bot Spend Tracker panels showing cost, Claude Code cache tokens and decisions of demo bots"
+    "alt": "Bot Spend Tracker panels showing cost per day, token kinds and savings ideas of demo bots"
   },
   "screenshots": [
     {
       "path": "store/screenshot-bot.png",
-      "caption": "One bot's week: cost, empty runs and rejections by reason",
+      "caption": "One bot's week: cost, empty runs, cost per decision and savings ideas",
       "theme": "dark",
-      "alt": "Bot Spend Tracker panel: one bot's week: cost, empty runs and rejections by reason"
+      "alt": "Bot Spend Tracker panel: one bot's week: cost, empty runs, cost per decision and savings ideas"
     },
     {
       "path": "store/screenshot-all.png",
-      "caption": "Every tracked bot in one week, with cost per decision",
+      "caption": "Every bot and chat in one week: cost per day, token kinds, spend by bot, chat, workspace or project",
       "theme": "light",
-      "alt": "Bot Spend Tracker panel: every tracked bot in one week, with cost per decision"
+      "alt": "Bot Spend Tracker panel: every bot and chat in one week: cost per day, token kinds, spend by bot, chat, workspace or project"
     },
     {
       "path": "store/screenshot-month.png",
-      "caption": "Monthly summary",
+      "caption": "Month by month",
       "theme": "dark",
-      "alt": "Bot Spend Tracker panel: monthly summary"
+      "alt": "Bot Spend Tracker panel: month by month"
     }
   ],
   "engines": {
