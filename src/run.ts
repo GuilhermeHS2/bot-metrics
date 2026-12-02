@@ -52,6 +52,8 @@ export type RunDetail = {
   durationMs: number
   lastReply: string
   firstPrompt: string
+  /** Ticket keys (like PROJ-A1B2) in what the user typed, most mentioned first. */
+  keys: string[]
   startedAt: number
   tokens: ClaudeTokens
   split: ClaudeCostSplit
@@ -97,7 +99,11 @@ function usageOf(ms: number, model: string, u: any): CallUsage {
   return { ms, model, input: Number(u.input_tokens) || 0, cw5, cw1, cr: Number(u.cache_read_input_tokens) || 0, output: Number(u.output_tokens) || 0 }
 }
 
-type Calls = { at: Attribution; firstPrompt: string; startedAt: number; endedAt: number; tokens: ClaudeTokens }
+type Calls = { at: Attribution; firstPrompt: string; keys: string[]; startedAt: number; endedAt: number; tokens: ClaudeTokens }
+
+/** A ticket key as trackers write it: PROJ-123, PROJ-A1B2. Upper case only, so gc-api is not one;
+ *  3 to 6 after the dash, so CA-01, PT-BR and DO-SISTEMA are not either (shortcut: drops PROJ-12). */
+const KEY = /\b[A-Z][A-Z0-9]{1,9}-[A-Z0-9]{3,6}\b/g
 
 /** Every model call in one transcript, each reply counted once by message id. */
 function readCalls(text: string): Calls {
@@ -106,6 +112,7 @@ function readCalls(text: string): Calls {
   const usage = new Map<string, CallUsage>()
   let lastId = ''
   let firstPrompt: string | null = null
+  const keys = new Map<string, number>()
   let startedAt = 0
   let endedAt = 0
   for (const l of text.split('\n')) {
@@ -123,9 +130,12 @@ function readCalls(text: string): Calls {
     }
     const c = d.message?.content
     if (d.type === 'user') {
-      if (firstPrompt === null && !d.isMeta && (typeof c === 'string' || Array.isArray(c))) {
+      if (!d.isMeta && (typeof c === 'string' || Array.isArray(c))) {
         const t = typeof c === 'string' ? c : c.map((x: any) => (x?.type === 'text' ? x.text : '')).join(' ')
-        if (t.trim()) firstPrompt = t.trim()
+        for (const k of t.match(KEY) ?? []) keys.set(k, (keys.get(k) ?? 0) + 1)
+        // Slash commands and their echoes say nothing about what the chat is for.
+        const said = t.replace(/<(command|local-command)-[\w-]+>[\s\S]*?<\/\1-[\w-]+>/g, '').replace(/<\/?pasted_content[^>]*>/g, '').trim()
+        if (firstPrompt === null && said && !said.startsWith('Caveat:')) firstPrompt = said
       }
       if (typeof c === 'string') at.add('Prompts', 'Messages', c.length)
       else if (Array.isArray(c)) {
@@ -162,7 +172,7 @@ function readCalls(text: string): Calls {
     tokens.cacheRead += u.cr
     tokens.cacheWrite += u.cw5 + u.cw1
   }
-  return { at: at.finish(), firstPrompt: firstPrompt ?? '', startedAt, endedAt, tokens }
+  return { at: at.finish(), firstPrompt: firstPrompt ?? '', keys: [...keys].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([k]) => k), startedAt, endedAt, tokens }
 }
 
 /** Keeps the 12 largest keys of each category and folds the rest into `<cat>|other`; the shell
@@ -221,6 +231,7 @@ export function parseRun(main: string, subagents: { type: string; text: string }
     durationMs: exact?.durationMs ?? Math.max(0, run.endedAt - run.startedAt),
     lastReply,
     firstPrompt: run.firstPrompt.slice(0, 200),
+    keys: run.keys,
     startedAt: run.startedAt,
     tokens: exact?.tokens ?? run.tokens,
     split: exact?.split ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },

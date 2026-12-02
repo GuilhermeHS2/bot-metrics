@@ -6,6 +6,7 @@ import {
   Checkbox,
   EmptyState,
   env,
+  Grid,
   Heading,
   Input,
   KeyValue,
@@ -30,6 +31,7 @@ import {
   money,
   periodKey,
   periods,
+  rowsFor,
   summarize,
   trackedIds,
   withDefaults,
@@ -37,12 +39,14 @@ import {
   type PeriodKind,
   type Rate
 } from './aggregate'
+import { Bars, Stat } from './charts'
 import { CURRENCIES, rateAt } from './currency'
 import { strings, type Strings } from './i18n'
-import { breakdowns, config, data, failure, kind, loading, period, rates, scope } from './state'
+import { breakdowns, config, data, failure, kind, legacyConfig, loading, period, rates, scope } from './state'
 import { Money } from './tabs/money'
 import { Optimize } from './tabs/optimize'
 import { Replay } from './tabs/replay'
+import { byWorkspace, dailyCost, periodTrend, previousCost } from './trends'
 import type { MetricsData } from './types'
 import type { View } from './view'
 import './protocol'
@@ -88,6 +92,8 @@ async function loadBreakdowns(key: string, ids: string[], from: number, to: numb
 }
 
 export function setup(_ctx: PanelContext): void {
+  const old = read(legacyConfig)
+  if (read(config) === null && old) set(config, old)
   void load()
 }
 
@@ -118,37 +124,97 @@ const TOP_CHATS = 10
 function Overview({ v }: { v: View }) {
   const { t, fmt } = v
   const s = summarize(v.d.sessions, v.d.decisions, v.c, v.ids, v.kind, v.period, v.rate)
-  const withCost = (tokens: number, cost: number | undefined) => tokens.toLocaleString(env.locale) + (cost === undefined ? '' : ` · ${fmt(cost)}`)
   const pct = s.emptyRuns !== null && s.rows.length ? Math.round((s.emptyRuns / s.rows.length) * 100) : 0
+
+  const day = (key: string, o: Intl.DateTimeFormatOptions) => new Date(`${key}T12:00:00`).toLocaleDateString(env.locale, o)
+  const days = dailyCost(s.rows, v.kind, v.period)
+  const peak = days.reduce((m, d) => (d.value > m.value ? d : m), days[0])
+  const trend = periodTrend(rowsFor(v.d.sessions, v.c, v.ids, v.rate), v.kind, v.period, 8)
+  const { previous, running } = previousCost(rowsFor(v.d.sessions, v.c, v.ids, v.rate), v.kind, v.period, Date.now())
+  const change = previous ? Math.round(((s.costUSD - previous) / previous) * 100) : null
+  const trendLabel = (key: string) => (v.kind === 'week' ? day(key, { day: '2-digit', month: '2-digit' }) : day(`${key}-01`, { month: 'short' }))
+  const places = v.ids.length > 1 ? byWorkspace(s.rows, 6) : []
+  // A week shows its 7 days; a month is too long for one row per day, so its weeks.
+  const dayRows = v.kind === 'week'
+    ? days.map((d) => ({ key: d.key, label: day(d.key, { weekday: 'short', day: '2-digit', month: '2-digit' }), amount: d.value }))
+    : [...days.reduce((m, d) => m.set(periodKey(new Date(`${d.key}T12:00:00`).getTime(), 'week'), (m.get(periodKey(new Date(`${d.key}T12:00:00`).getTime(), 'week')) ?? 0) + d.value), new Map<string, number>())].map(([k, n]) => ({ key: k, label: t.weekOf(day(k, { day: '2-digit', month: '2-digit' })), amount: n }))
+  const kinds = s.claude && s.claudeCost
+    ? ([
+        [t.cacheRead, s.claude.cacheRead, s.claudeCost.cacheRead],
+        [t.cacheWrite, s.claude.cacheWrite, s.claudeCost.cacheWrite],
+        [t.outputTokens, s.claude.output, s.claudeCost.output],
+        [t.inputTokens, s.claude.input, s.claudeCost.input]
+      ] as const)
+    : []
+  const compact = (n: number) => n.toLocaleString(env.locale, { notation: 'compact', maximumFractionDigits: 1 })
+  // Rows with nothing spent repeat a dash; they are summed up in one line instead.
+  const today = new Date()
+  const idleDays = dayRows.filter((d) => d.amount === 0 && new Date(`${d.key}T00:00:00`) <= today).map((d) => (v.kind === 'week' ? day(d.key, { weekday: 'short' }) : d.label))
+  const idlePeriods = trend.filter((p) => p.value === 0).length
 
   return (
     <Stack gap="md">
+      <Grid columns={2} gap="sm">
+        <Stat
+          label={s.estimated ? t.totalCostEstimated : t.totalCost}
+          value={fmt(s.costUSD)}
+          note={change === null ? undefined : running ? t.vsSamePoint(change, v.kind) : t.vsPrevious(change, v.kind)}
+        />
+        <Stat label={t.sessions} value={String(s.rows.length)} note={duration(s.durationMs)} />
+        <Stat label={t.avgCost} value={fmt(s.avgCostUSD)} />
+        <Stat
+          label={t.emptyRuns}
+          value={s.emptyRuns === null ? '-' : `${s.emptyRuns} (${pct}%)`}
+          note={s.emptyRuns === null ? t.claudeOnly : fmt(s.emptyCostUSD)}
+          tone={s.emptyCostUSD > s.costUSD / 3 ? 'warning' : undefined}
+        />
+      </Grid>
+
+      {s.rows.length > 0 && <Heading level={3}>{t.costPerDay(v.kind)}</Heading>}
+      {s.rows.length > 0 && <Bars items={dayRows.filter((d) => d.amount > 0).map((d) => ({ ...d, value: fmt(d.amount) }))} />}
+      {idleDays.length > 0 && (
+        <Text size="xs" muted>
+          {t.noSpend(idleDays.join(', '))}
+        </Text>
+      )}
+      {s.rows.length > 0 && (
+        <Text size="xs" muted>
+          {t.peak(day(peak.key, { weekday: 'short', day: 'numeric', month: 'short' }), fmt(peak.value))}
+        </Text>
+      )}
+
+      <Heading level={3}>{t.trend(v.kind)}</Heading>
+      <Bars items={[...trend].reverse().filter((p) => p.value > 0).map((p) => ({ key: p.key, label: trendLabel(p.key) + (p.key === v.period ? ` · ${t.current}` : ''), value: fmt(p.value), amount: p.value }))} />
+      {idlePeriods > 0 && (
+        <Text size="xs" muted>
+          {t.noSpendPeriods(idlePeriods, trend.length, v.kind)}
+        </Text>
+      )}
+      {running && (
+        <Text size="xs" muted>
+          {t.inProgress(v.kind)}
+        </Text>
+      )}
+
+      {places.length > 1 && <Heading level={3}>{t.byWorkspace}</Heading>}
+      {places.length > 1 && (
+        <Bars items={places.map(([id, n]) => ({ key: id ?? 'others', label: id === null ? t.others : v.name(id), value: fmt(n), amount: n }))} />
+      )}
+
       <KeyValue
         label={t.summary}
         items={[
-          { label: s.estimated ? t.totalCostEstimated : t.totalCost, value: fmt(s.costUSD) },
-          { label: t.sessions, value: s.rows.length },
-          { label: t.avgCost, value: fmt(s.avgCostUSD) },
-          {
-            label: t.emptyRuns,
-            value: s.emptyRuns === null ? t.claudeOnly : `${s.emptyRuns} (${pct}%) · ${fmt(s.emptyCostUSD)}`,
-            tone: s.emptyCostUSD > s.costUSD / 3 ? 'warning' : undefined
-          },
-          { label: t.time, value: duration(s.durationMs) },
           { label: t.tokens, value: s.tokens.toLocaleString(env.locale) },
           { label: t.decisions, value: s.decisions.length },
           { label: t.costPerDecision, value: s.costPerDecisionUSD === null ? t.noDecisions : fmt(s.costPerDecisionUSD) }
         ]}
       />
       {s.claude && <Heading level={3}>{t.claudeTokens(s.claude.sessions)}</Heading>}
+      {kinds.length > 0 && <Bars items={kinds.map(([label, tokens, cost]) => ({ key: label, label: `${label} · ${compact(tokens)}`, value: fmt(cost), amount: cost }))} />}
       {s.claude && (
         <KeyValue
           label={t.claudeTokens(s.claude.sessions)}
           items={[
-            { label: t.inputTokens, value: withCost(s.claude.input, s.claudeCost?.input) },
-            { label: t.outputTokens, value: withCost(s.claude.output, s.claudeCost?.output) },
-            { label: t.cacheRead, value: withCost(s.claude.cacheRead, s.claudeCost?.cacheRead) },
-            { label: t.cacheWrite, value: withCost(s.claude.cacheWrite, s.claudeCost?.cacheWrite) },
             {
               label: t.cacheHitRate,
               value: s.cacheHitRate === null ? '-' : `${Math.round(s.cacheHitRate * 100)}%`,

@@ -284,3 +284,28 @@ test('books chats outside any workspace under one pseudo workspace', async () =>
   assert.deepEqual(r.workspaces.map((w: any) => w.id), ['-'])
   await worker.deactivate()
 })
+
+test('charts: the chosen scope and period, priced with the shared settings', async () => {
+  const day = (d: number) => new Date(2026, 10, d, 12).getTime()
+  const s = (id: string, at: number, tokens: number) => ({ sessionId: id, agent: 'codex', title: id, workspaceId: 'w', hostId: 'local', branch: null, createdAt: at, updatedAt: at, messageCount: 1, totalTokens: tokens, running: false })
+  const host = mockHost({
+    storage: { settings: { prices: { codex: 1e6 } } },
+    results: {
+      'workspace.list': () => ({ workspaces: [{ id: 'w', kind: 'worktree', name: 'Review bot', project: 'bots', path: '/home/u/.orca/bots/review', branch: null, hostId: 'local' }], truncated: false }),
+      'agent.listSessions': () => ({ sessions: [s('a', day(30), 3), s('b', day(24), 4), { ...s('c', day(30), 9), agent: 'grok' }], truncated: false })
+    }
+  })
+  const worker = await mountWorker(main, { host })
+  const r: any = await worker.request('metrics.charts', { scope: 'all', kind: 'week', period: '2026-11-30', n: 2 })
+  assert.equal(r.currency, 'USD')
+  assert.equal(r.total, 3)
+  assert.deepEqual(r.daily.map((p: any) => p.value), [3, 0, 0, 0, 0, 0, 0])
+  assert.deepEqual(r.trend, [{ key: '2026-11-23', value: 4 }, { key: '2026-11-30', value: 3 }])
+  assert.deepEqual(r.byWorkspace, [{ id: 'w', name: 'Review bot', value: 3 }])
+  assert.deepEqual(r.periods, ['2026-11-30', '2026-11-23'])
+  assert.deepEqual(r.byAgent, [{ key: 'codex', value: 3, sessions: 1, unpriced: 0 }, { key: 'grok', value: 0, sessions: 1, unpriced: 1 }])
+  assert.deepEqual(r.byProject, [{ key: 'bots', value: 3, sessions: 2, unpriced: 1 }])
+  // Every chat of the period, dearest first, for the panel to search and open.
+  assert.deepEqual(r.chats.map((c) => [c.id, c.title, c.workspace, c.cost, c.keys]), [['a', 'a', 'Review bot', 3, []], ['c', 'c', 'Review bot', null, []]])
+  await worker.deactivate()
+})

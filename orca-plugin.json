@@ -50,6 +50,12 @@
         "icon": "bar-chart-3",
         "entry": "src/panel.tsx",
         "ui": "components"
+      },
+      {
+        "id": "bot-spend-charts",
+        "title": "Bot Spend Charts",
+        "icon": "bar-chart-3",
+        "entry": "panel/charts.html"
       }
     ]
   },

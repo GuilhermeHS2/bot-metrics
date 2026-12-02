@@ -68,3 +68,20 @@ test('keeps the exact cost of a run whose calls carry no usage', () => {
 test('nothing priced is no run', () => {
   assert.equal(parseRun(line({ type: 'user', message: { content: 'hi' } }), []), null)
 })
+
+test('names a run by its first real message and lists the ticket keys the user typed', () => {
+  const r = parseRun(
+    [
+      line({ type: 'user', timestamp: '2026-11-30T10:00:00Z', message: { content: '<command-name>/clear</command-name>\n<command-message>clear</command-message>' } }),
+      line({ type: 'user', timestamp: '2026-11-30T10:00:01Z', message: { content: '<pasted_content id="1">\nTest card PROJ-A1B2 please\n</pasted_content>' } }),
+      line({ type: 'user', timestamp: '2026-11-30T10:00:02Z', message: { content: [{ type: 'tool_result', tool_use_id: 't9', content: 'mentions DEV-ZZZZ' }] } }),
+      line({ type: 'user', timestamp: '2026-11-30T10:00:03Z', message: { content: 'now OPS-42X, OPS-42X, OPS-42X and PROJ-A1B2 again, gc-api too, UTF-8 is fine' } }),
+      reply('m1', '2026-11-30T10:00:04Z', usage({ cw1: 10, out: 5 }), [{ type: 'text', text: 'ok' }]),
+      line({ type: 'cost-state', startTime: 1, totalCostUSD: 0.1, totalDuration: 4000 })
+    ].join('\n'),
+    []
+  )!
+  assert.equal(r.firstPrompt, 'Test card PROJ-A1B2 please')
+  // Most mentioned first: that is the ticket the chat is about.
+  assert.deepEqual(r.keys, ['OPS-42X', 'PROJ-A1B2'])
+})

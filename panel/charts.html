@@ -1,0 +1,253 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  /* One validated hue carries magnitude (dataviz reference palette, slot 1); text never wears it. */
+  :root, html.light { --surface: #fafafa; --text: #191919; --muted: #6b6b6b; --line: #e3e3e3; --series: #257de0; --series-soft: #b3d0f2; --track: #ececec; --field: #fff; }
+  html.dark { --surface: #0b0e12; --text: #ececec; --muted: #969aa0; --line: #24282e; --series: #338ced; --series-soft: #1f4670; --track: #1b1f25; --field: #14181d; }
+  @media (prefers-color-scheme: dark) { html:not(.light) { --surface: #0b0e12; --text: #ececec; --muted: #969aa0; --line: #24282e; --series: #338ced; --series-soft: #1f4670; --track: #1b1f25; --field: #14181d; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 10px 12px 16px; background: var(--surface); color: var(--text); font: 12px/1.4 -apple-system, system-ui, sans-serif; overflow-x: hidden; }
+  .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; margin-bottom: 4px; }
+  .filters label { display: flex; flex-direction: column; gap: 2px; font-size: 10px; color: var(--muted); min-width: 0; }
+  .filters label.wide { grid-column: 1 / -1; }
+  select { font: inherit; font-size: 12px; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; min-width: 0; }
+  details { margin: 2px 0 6px; }
+  summary { cursor: pointer; font-size: 11px; color: var(--muted); }
+  details .filters { margin-top: 6px; }
+  h3 { font-size: 10px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 14px 0 6px; }
+  .hero { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; }
+  .hero b { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .note { font-size: 10px; color: var(--muted); margin-top: 2px; }
+  .warn { font-size: 11px; color: var(--text); border-left: 2px solid var(--series); padding: 2px 8px; margin: 8px 0; }
+  .bars { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; gap: 5px 8px; align-items: center; }
+  .bars span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .track { height: 6px; border-radius: 3px; background: var(--track); }
+  .fill { height: 6px; border-radius: 3px; background: var(--series); }
+  input[type=search] { font: inherit; font-size: 12px; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; width: 100%; }
+  .chat { border-bottom: 1px solid var(--line); margin: 0; }
+  .chat summary { display: flex; gap: 8px; padding: 5px 0; font-size: 12px; color: var(--text); list-style: none; }
+  .chat summary::-webkit-details-marker { display: none; }
+  .chat .muted { color: var(--muted); }
+  .chat summary .t { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .chat[open] summary .t { white-space: normal; }
+  .chat dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0 0 8px; font-size: 11px; }
+  .chat dt { color: var(--muted); }
+  .chat dd { margin: 0; }
+  .key { font: inherit; font-size: 10px; color: var(--text); background: var(--track); border: 0; border-radius: 4px; padding: 1px 5px; margin: 0 4px 2px 0; cursor: pointer; }
+  .num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  svg { display: block; }
+  svg text { font: 10px -apple-system, system-ui, sans-serif; fill: var(--muted); }
+  svg text.val { fill: var(--text); font-weight: 600; }
+  svg path:hover { opacity: .85; }
+  .fill.soft { background: var(--series-soft); }
+  .off { color: var(--muted); }
+  .cur { font-weight: 600; }
+  .num { font-variant-numeric: tabular-nums; text-align: right; }
+  button { font: inherit; font-size: 11px; color: var(--text); background: none; border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; cursor: pointer; }
+  .top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .top strong { font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="top"><strong id="title"></strong><button id="refresh"></button></div>
+<div class="filters">
+  <label class="wide"><span id="l-scope"></span><select id="scope"></select></label>
+  <label><span id="l-kind"></span><select id="kind"></select></label>
+  <label><span id="l-period"></span><select id="period"></select></label>
+</div>
+<details><summary id="l-settings"></summary>
+  <div class="filters">
+    <label><span id="l-trend"></span><select id="n"></select></label>
+    <label><span id="l-currency"></span><select id="currency"></select></label>
+  </div>
+</details>
+<main id="out"></main>
+<script>
+const pt = (orca.locale || navigator.language || 'en').toLowerCase().startsWith('pt')
+const L = pt ? {
+  title: 'Gráficos de gasto', refresh: 'Atualizar', scope: 'Bot / workspace', kind: 'Período', period: 'Qual', settings: 'Configurações', trend: 'Tendência', currency: 'Moeda',
+  tracked: 'Bots acompanhados', everything: 'Tudo: todos os workspaces e chats', outside: 'Fora de um workspace', others: 'Outros', week: 'Semana', month: 'Mês',
+  total: (k) => (k === 'week' ? 'Custo da semana' : 'Custo do mês'), perDay: () => 'Custo por dia', last: (n, k) => `Últimos ${n} ${k === 'week' ? 'semanas' : 'meses'}`.replace('Últimos', k === 'week' ? 'Últimas' : 'Últimos'),
+  byWs: 'Custo por bot ou workspace', byAgent: 'Custo por agente', byChat: 'Custo por chat', find: 'Buscar chat ou card (ex.: PROJ-A1B2)', chatsTop: (n, t) => `${n} chats. Os ${t} mais caros abaixo; busque para ver os outros.`, chatsFound: (n) => `${n} chat${n === 1 ? '' : 's'} encontrado${n === 1 ? '' : 's'}.`, keyTotal: (k, v, n, ov, on) => `${k}: ${v} em ${n} chat${n === 1 ? '' : 's'} sobre o card (o mais citado no chat).${on ? ` Outros ${on} chats só mencionam o card (${ov}, não somados).` : ''}`, noChat: 'Nenhum chat com esse texto neste período.', ws: 'Workspace', when: 'Quando', took: 'Duração', tokens: 'Tokens', agent: 'Agente', cards: 'Cards citados', small: (n, v) => `+ ${n} chats pequenos (${v} no total)`, onlyMention: 'Só mencionam o card:', estimated: ' (estimado)', byProject: 'Custo por projeto', noPrice: 'sem preço', unpriced: (n) => `${n} run${n > 1 ? 's' : ''} sem custo conhecido, fora da soma.`, vs: (p, k, run) => `${p > 0 ? '▲' : p < 0 ? '▼' : '='} ${Math.abs(p)}% vs ${k === 'week' ? 'semana anterior' : 'mês anterior'}${run ? ' até o mesmo ponto' : ''}`,
+  running: (k) => (k === 'week' ? 'Semana atual em destaque, ainda em andamento.' : 'Mês atual em destaque, ainda em andamento.'), past: 'Período escolhido em destaque.',
+  empty: 'Nenhum gasto neste escopo.', loading: 'Lendo as sessões…', failed: 'Não deu para ler as sessões: ', noRates: (c) => `Sem cotação de ${c}: valores em USD.`, periodsN: (n) => `${n} períodos`, peak: (d, v) => `Pico: ${d}, ${v}`, chosen: 'atual', picked: 'escolhido', weekOf: (d) => `Semana de ${d}`
+} : {
+  title: 'Spend charts', refresh: 'Refresh', scope: 'Bot / workspace', kind: 'Period', period: 'Which', settings: 'Settings', trend: 'Trend', currency: 'Currency',
+  tracked: 'Tracked bots', everything: 'Everything: every workspace and chat', outside: 'Outside a workspace', others: 'Others', week: 'Week', month: 'Month',
+  total: (k) => (k === 'week' ? 'Cost this week' : 'Cost this month'), perDay: () => 'Cost per day', last: (n, k) => `Last ${n} ${k}s`,
+  byWs: 'Cost by bot or workspace', byAgent: 'Cost by agent', byChat: 'Cost per chat', find: 'Search a chat or ticket (e.g. PROJ-A1B2)', chatsTop: (n, t) => `${n} chats. The ${t} dearest below; search to see the rest.`, chatsFound: (n) => `${n} chat${n === 1 ? '' : 's'} found.`, keyTotal: (k, v, n, ov, on) => `${k}: ${v} over ${n} chat${n === 1 ? '' : 's'} about it (its most mentioned ticket).${on ? ` ${on} more only mention it (${ov}, not added).` : ''}`, noChat: 'No chat with that text in this period.', ws: 'Workspace', when: 'When', took: 'Duration', tokens: 'Tokens', agent: 'Agent', cards: 'Tickets mentioned', small: (n, v) => `+ ${n} small chats (${v} in all)`, onlyMention: 'Only mention it:', estimated: ' (estimated)', byProject: 'Cost by project', noPrice: 'no price', unpriced: (n) => `${n} run${n > 1 ? 's' : ''} with no known cost, left out of the sum.`, vs: (p, k, run) => `${p > 0 ? '▲' : p < 0 ? '▼' : '='} ${Math.abs(p)}% vs previous ${k}${run ? ' up to the same point' : ''}`,
+  running: (k) => `Current ${k} highlighted, still running.`, past: 'Chosen period highlighted.',
+  empty: 'Nothing spent in this scope.', loading: 'Reading sessions…', failed: 'Could not read sessions: ', noRates: (c) => `No ${c} rates: amounts in USD.`, periodsN: (n) => `${n} periods`, peak: (d, v) => `Peak: ${d}, ${v}`, chosen: 'current', picked: 'chosen', weekOf: (d) => `Week of ${d}`
+}
+const locale = pt ? 'pt-BR' : undefined
+const $ = (id) => document.getElementById(id)
+for (const k of ['title', 'refresh']) $(k).textContent = L[k]
+for (const k of ['scope', 'kind', 'period', 'settings', 'trend', 'currency']) $('l-' + k).textContent = L[k]
+
+const FILTERS = 'charts.filters'
+let f = { scope: 'all', kind: 'week', period: null, n: 8 }
+let last = null
+let chatQuery = ''
+const TOP_CHATS = 10
+
+const date = (key, o) => new Date((key.length === 7 ? key + '-01' : key) + 'T12:00:00').toLocaleDateString(locale, o)
+const periodLabel = (key, kind) => (kind === 'week' ? L.weekOf(date(key, { day: '2-digit', month: '2-digit', year: 'numeric' })) : date(key, { month: 'long', year: 'numeric' }))
+const options = (sel, list, value) => { sel.replaceChildren(...list.map(([v, t]) => Object.assign(document.createElement('option'), { value: v, textContent: t, selected: v === value }))) }
+
+const ns = 'http://www.w3.org/2000/svg'
+const el = (tag, attrs, text) => { const e = document.createElementNS(ns, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e }
+// Columns drawn at the panel's real width in pixels, so text stays 10px at any width: at most 18px
+// wide, 3px rounded top, square on the baseline; values only where they matter. An inset on both
+// sides keeps the first and last labels inside the panel.
+function columns(points, { label, full, strong, valueAt, every = 1, height = 120 }, money, short) {
+  const W = Math.max(200, $('out').clientWidth), inset = 20, top = 16, base = height - 18
+  const max = Math.max(...points.map((p) => p.value), 0) || 1
+  const svg = el('svg', { width: W, height, viewBox: `0 0 ${W} ${height}`, role: 'img' })
+  svg.append(el('line', { x1: 0, x2: W, y1: base + 0.5, y2: base + 0.5, stroke: 'var(--line)' }))
+  const slot = (W - inset * 2) / points.length, bw = Math.min(18, slot * 0.62)
+  points.forEach((p, i) => {
+    const cx = inset + i * slot + slot / 2, x = cx - bw / 2, h = (p.value / max) * (base - top), y = base - h
+    if (p.value > 0) {
+      const r = Math.min(3, h)
+      const bar = el('path', { d: `M${x},${base}V${y + r}Q${x},${y} ${x + r},${y}H${x + bw - r}Q${x + bw},${y} ${x + bw},${y + r}V${base}Z`, fill: strong(i) ? 'var(--series)' : 'var(--series-soft)' })
+      bar.append(el('title', {}, `${full(p.key)}: ${money(p.value)}`))
+      svg.append(bar)
+      if (valueAt(i)) svg.append(el('text', { x: cx, y: y - 4, 'text-anchor': 'middle', class: 'val' }, short(p.value)))
+    }
+    if (i % every === 0 || i === points.length - 1) svg.append(el('text', { x: cx, y: height - 3, 'text-anchor': 'middle' }, label(p.key)))
+  })
+  return svg
+}
+// Horizontal bars for a ranking (bot or workspace).
+function rows(items, money) {
+  const max = Math.max(...items.map((i) => i.value), 0) || 1
+  const box = document.createElement('div')
+  box.className = 'bars'
+  box.innerHTML = items.map((i) => `<span title="${esc(i.full)}">${esc(i.label)}</span><div class="track">${i.value > 0 ? `<div class="fill" style="width:${Math.max(1, Math.round((i.value / max) * 100))}%"></div>` : ''}</div><span class="num">${i.num ?? money(i.value)}</span>`).join('')
+  return box
+}
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c])
+
+function render(d) {
+  const out = $('out')
+  const name = (w) => (w.id === '-' ? L.outside : w.name || w.id)
+  options($('scope'), [['all', L.tracked], ['everything', L.everything], ...d.workspaces.map((w) => [w.id, name(w)])], f.scope)
+  options($('kind'), [['week', L.week], ['month', L.month]], f.kind)
+  options($('period'), d.periods.map((p) => [p, periodLabel(p, f.kind)]), d.period)
+  options($('n'), [4, 8, 12, 26].map((n) => [String(n), L.periodsN(n)]), String(f.n))
+  options($('currency'), d.currencies.map((c) => [c, c]), d.currency)
+  const money = (n) => n.toLocaleString(locale, { style: 'currency', currency: d.currency, maximumFractionDigits: n >= 100 ? 0 : 2 })
+  // Labels on the columns round to whole units so neighbours do not collide; the tooltip keeps cents.
+  const short = (n) => n.toLocaleString(locale, { style: 'currency', currency: d.currency, maximumFractionDigits: n >= 10 ? 0 : 2, notation: n >= 10000 ? 'compact' : 'standard' })
+  out.replaceChildren()
+  if (d.noRates) out.insertAdjacentHTML('beforeend', `<div class="warn">${L.noRates(last?.wanted ?? '')}</div>`)
+  if (!d.period || d.total === 0) { out.insertAdjacentHTML('beforeend', `<p class="note">${L.empty}</p>`); return }
+  const change = d.previous ? Math.round(((d.total - d.previous) / d.previous) * 100) : null
+  out.insertAdjacentHTML('beforeend', `<h3>${L.total(f.kind)}</h3><div class="hero"><b>${money(d.total)}</b>${change === null ? '' : `<span class="note">${L.vs(change, f.kind, d.running)}</span>`}</div><h3>${L.perDay(f.kind)}</h3>`)
+  const week = f.kind === 'week'
+  const peak = d.daily.reduce((m, p, i) => (p.value > d.daily[m].value ? i : m), 0)
+  out.append(columns(d.daily, {
+    label: (k) => (week ? date(k, { weekday: 'short' }).replace('.', '') : date(k, { day: 'numeric' })),
+    full: (k) => date(k, { weekday: 'long', day: 'numeric', month: 'long' }),
+    strong: () => true,
+    valueAt: (i) => (week ? d.daily[i].value > 0 : i === peak),
+    every: week ? 1 : 5
+  }, money, short))
+  if (d.daily[peak].value > 0) out.insertAdjacentHTML('beforeend', `<div class="note">${L.peak(date(d.daily[peak].key, { weekday: 'short', day: 'numeric', month: 'short' }), money(d.daily[peak].value))}</div>`)
+  out.insertAdjacentHTML('beforeend', `<h3>${L.last(d.trend.length, f.kind)}</h3>`)
+  const cur = d.trend.findIndex((p) => p.key === d.period)
+  const tpeak = d.trend.reduce((m, p, i) => (p.value > d.trend[m].value ? i : m), 0)
+  out.append(columns(d.trend, {
+    label: (k) => (week ? date(k, { day: '2-digit', month: '2-digit' }) : date(k, { month: 'short' }).replace('.', '')),
+    full: (k) => periodLabel(k, f.kind),
+    strong: (i) => i === cur,
+    valueAt: (i) => i === cur || i === tpeak,
+    every: Math.ceil(d.trend.length / 8),
+    height: 110
+  }, money, short))
+  if (d.running) out.insertAdjacentHTML('beforeend', `<div class="note">${L.running(f.kind)}</div>`)
+  if (d.byWorkspace.length > 1) {
+    out.insertAdjacentHTML('beforeend', `<h3>${L.byWs}</h3>`)
+    out.append(rows(d.byWorkspace.map((w) => { const n = w.id === null ? L.others : w.id === '-' ? L.outside : w.name; return { label: n, full: n, value: w.value } }), money))
+  }
+  for (const [title, list, label] of [[L.byAgent, d.byAgent, (k) => k], [L.byProject, d.byProject, (k) => k || L.outside]]) {
+    if (!list.length) continue
+    // Every project is a single workspace here: the chart above already says it.
+    if (list === d.byProject && list.map((g) => g.key ?? '').join('\n') === d.byWorkspace.map((w) => (w.id === null ? '' : w.name)).join('\n')) continue
+    out.insertAdjacentHTML('beforeend', `<h3>${title}</h3>`)
+    out.append(rows(list.map((g) => { const n = g.key === null ? L.others : label(g.key); return { label: n, full: `${n}: ${g.sessions} runs`, value: g.value, num: g.value === 0 && g.unpriced ? L.noPrice : undefined } }), money))
+    const unpriced = list.reduce((t, g) => t + g.unpriced, 0)
+    if (unpriced && list === d.byAgent) out.insertAdjacentHTML('beforeend', `<div class="note">${L.unpriced(unpriced)}</div>`)
+  }
+  if (d.chats.length) {
+    out.insertAdjacentHTML('beforeend', `<h3>${L.byChat}</h3>`)
+    const input = Object.assign(document.createElement('input'), { type: 'search', placeholder: L.find, value: chatQuery })
+    const sum = Object.assign(document.createElement('div'), { className: 'note' })
+    const list = document.createElement('div')
+    const show = () => {
+      chatQuery = input.value
+      const q = chatQuery.trim().toLowerCase()
+      const hits = q ? d.chats.filter((c) => (c.title + ' ' + c.keys.join(' ')).toLowerCase().includes(q)) : d.chats.slice(0, TOP_CHATS)
+      const key = chatQuery.trim().toUpperCase()
+      // A chat counts for the ticket it mentions most; the others it only passes by.
+      const about = hits.filter((c) => c.keys[0] === key)
+      const passing = hits.filter((c) => c.keys.indexOf(key) > 0)
+      const sumOf = (l) => money(l.reduce((t, c) => t + (c.cost ?? 0), 0))
+      sum.textContent = !q ? L.chatsTop(d.chats.length, Math.min(TOP_CHATS, d.chats.length)) : !hits.length ? L.noChat : about.length + passing.length ? L.keyTotal(key, sumOf(about), about.length, sumOf(passing), passing.length) : L.chatsFound(hits.length)
+      if (about.length) hits.sort((a, b) => (b.keys[0] === key) - (a.keys[0] === key))
+      const row = (c) => `<details class="chat"><summary><span class="t" title="${esc(c.title)}">${esc(c.title || c.id)}</span><span class="num">${c.cost === null ? L.noPrice : money(c.cost) + (c.estimated ? '*' : '')}</span></summary><dl>
+        <dt>${L.ws}</dt><dd>${esc(c.workspace || L.outside)}</dd>
+        <dt>${L.when}</dt><dd>${new Date(c.at).toLocaleString(locale, { dateStyle: 'medium', timeStyle: 'short' })}</dd>
+        <dt>${L.took}</dt><dd>${Math.max(1, Math.round(c.durationMs / 60000))} min</dd>
+        <dt>${L.tokens}</dt><dd>${c.tokens.toLocaleString(locale)}</dd>
+        <dt>${L.agent}</dt><dd>${esc(c.agent)}${c.estimated ? L.estimated : ''}</dd>
+        ${c.keys.length ? `<dt>${L.cards}</dt><dd>${c.keys.map((k) => `<button class="key">${esc(k)}</button>`).join('')}</dd>` : ''}
+      </dl></details>`
+      // Helper runs (titles, summaries) cost cents each: one folded line instead of a screenful.
+      const top = Math.max(0, ...hits.map((c) => c.cost ?? 0))
+      const small = hits.filter((c) => c.cost !== null && c.cost < top * 0.01)
+      const big = hits.filter((c) => !small.includes(c))
+      const split = about.length ? big.findIndex((c) => c.keys[0] !== key) : -1
+      list.innerHTML = big.map((c, i) => (i === split && i > 0 ? `<h3>${L.onlyMention}</h3>` : '') + row(c)).join('') + (small.length ? `<details class="chat"><summary><span class="t muted">${L.small(small.length, sumOf(small))}</span></summary>${small.map(row).join('')}</details>` : '')
+    }
+    input.addEventListener('input', show)
+    // A ticket chip searches for every chat that mentions it.
+    list.addEventListener('click', (e) => { if (e.target.classList.contains('key')) { input.value = e.target.textContent; show() } })
+    out.append(input, sum, list)
+    show()
+  }
+
+}
+
+async function refresh() {
+  if (!last) $('out').innerHTML = `<p class="note">${L.loading}</p>`
+  try {
+    const d = await orca.plugin.request('metrics.charts', f)
+    const s = (await orca.storage.get('settings').catch(() => null)) || {}
+    last = { ...d, wanted: s.currency }
+    f.period = d.period
+    render(last)
+  } catch (e) {
+    $('out').innerHTML = `<p class="note">${L.failed}${String(e?.message ?? e).replace(/</g, '&lt;')}</p>`
+  }
+}
+const save = () => orca.storage.set(FILTERS, f).catch(() => {})
+$('scope').onchange = (e) => { f.scope = e.target.value; f.period = null; save(); refresh() }
+$('kind').onchange = (e) => { f.kind = e.target.value; f.period = null; save(); refresh() }
+$('period').onchange = (e) => { f.period = e.target.value; save(); refresh() }
+$('n').onchange = (e) => { f.n = Number(e.target.value); save(); refresh() }
+$('currency').onchange = async (e) => {
+  const s = (await orca.storage.get('settings').catch(() => null)) || {}
+  await orca.storage.set('settings', { ...s, currency: e.target.value }).catch(() => {})
+  refresh()
+}
+$('refresh').onclick = refresh
+// Columns are drawn in pixels: redraw when the panel's width changes.
+let lastW = 0
+new ResizeObserver(() => { const w = $('out').clientWidth; if (last && Math.abs(w - lastW) > 4) { lastW = w; render(last) } }).observe($('out'))
+orca.storage.get(FILTERS).then((saved) => { if (saved) f = { ...f, ...saved } }).catch(() => {}).finally(refresh)
+</script>
+</body>
+</html>

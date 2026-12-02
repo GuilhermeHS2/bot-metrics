@@ -29,7 +29,7 @@ const drawn = (view: { tree(): unknown }) => JSON.stringify(view.tree())
 test('shows the summary, where the money went, ideas and a replay', async () => {
   const host = mockHost({ requests: { 'metrics.load': load, 'metrics.breakdown': breakdown, 'metrics.replay': replay } })
   const view = await mount(panel, { host })
-  for (const want of ['3.00', '1 (50%)', 'CI failing', '(empty) Review run', 'Cache hit rate', '70%']) assert.ok(drawn(view).includes(want), want)
+  for (const want of ['3.00', '1 (50%)', 'CI failing', '(empty) Review run', 'Cache hit rate', '70%', 'Cost per day', 'Last 8 weeks', 'Peak: ', 'current', 'Nothing spent: ', 'Cache read · 70']) assert.ok(drawn(view).includes(want), want)
   await view.select({ type: 'Tabs' }, 'money')
   for (const want of ['Shell output', '1.75', '58%', '1.50']) assert.ok(drawn(view).includes(want), want)
   await view.select({ type: 'Tabs' }, 'optimize')

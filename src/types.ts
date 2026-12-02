@@ -1,5 +1,6 @@
 // Shapes shared by the worker (src/worker.ts) and the panel (src/aggregate.ts, src/panel.tsx).
-export type Workspace = { id: string; name: string; path: string }
+/** `project` is the Orca project a worktree belongs to, when it has one. */
+export type Workspace = { id: string; name: string; path: string; project?: string | null }
 
 /** Claude Code's token split, from its transcript. */
 export type ClaudeTokens = { input: number; output: number; cacheRead: number; cacheWrite: number }
@@ -16,6 +17,8 @@ export type Session = {
   id: string
   agent: string
   title: string
+  /** Claude only: ticket keys (like PROJ-A1B2) the user typed in the chat, most mentioned first. */
+  keys?: string[]
   workspaceId: string | null
   at: number
   /** Claude: active time from its transcript. Others: last update minus start. */

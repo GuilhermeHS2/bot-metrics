@@ -1,6 +1,7 @@
 // Where the money went: each Claude run's exact cost split over what its context held.
 import { Collapsible, EmptyState, Stack, Table, Text } from 'orca'
 import { moneyBreakdown } from '../ideas'
+import { Bars } from '../charts'
 import type { View } from '../view'
 
 const KEYS_SHOWN = 10
@@ -15,6 +16,7 @@ export function Money({ v }: { v: View }) {
   const pct = (n: number) => `${Math.round((n / m.total) * 100)}%`
   return (
     <Stack gap="md">
+      <Bars items={m.cats.slice(0, 8).map((c) => ({ key: c.cat, label: c.cat, value: `${fmt(c.total)} · ${pct(c.total)}`, amount: c.total }))} />
       <Table
         label={t.money}
         columns={[
