@@ -1,7 +1,8 @@
 // Parsing and aggregation over synthetic transcripts, decision logs and sessions.
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
-import { parseClaudeTranscript, parseDecisions, splitModelCost } from './worker'
+import { parseClaudeTranscript, parseDecisions } from './worker'
+import { splitModelCost } from './pricing'
 import { DEFAULT_CONFIG, periodKey, summarize, trackedIds } from './aggregate'
 import type { Session } from './types'
 
