@@ -132,6 +132,28 @@ function Overview({ d, t }: { d: MetricsData; t: Strings }) {
           { label: t.costPerDecision, value: s.costPerDecisionUSD === null ? t.noDecisions : usd(s.costPerDecisionUSD) }
         ]}
       />
+      {s.claude && <Heading level={3}>{t.claudeTokens(s.claude.sessions)}</Heading>}
+      {s.claude && (
+        <KeyValue
+          label={t.claudeTokens(s.claude.sessions)}
+          items={[
+            { label: t.inputTokens, value: s.claude.input.toLocaleString(env.locale) },
+            { label: t.outputTokens, value: s.claude.output.toLocaleString(env.locale) },
+            { label: t.cacheRead, value: s.claude.cacheRead.toLocaleString(env.locale) },
+            { label: t.cacheWrite, value: s.claude.cacheWrite.toLocaleString(env.locale) },
+            {
+              label: t.cacheHitRate,
+              value: s.cacheHitRate === null ? '-' : `${Math.round(s.cacheHitRate * 100)}%`,
+              tone: s.cacheHitRate !== null && s.cacheHitRate < 0.5 ? 'warning' : undefined
+            }
+          ]}
+        />
+      )}
+      {s.claude && (
+        <Text muted size="xs">
+          {t.cacheHint}
+        </Text>
+      )}
       {s.unpriced > 0 && (
         <Callout tone="warning" title={t.unpricedTitle(s.unpriced)}>
           {t.unpricedHint}

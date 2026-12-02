@@ -1,5 +1,5 @@
 // Pure week/month summaries over what the worker loaded. Used by src/panel.tsx.
-import type { Decision, Session, Workspace } from './types'
+import type { ClaudeTokens, Decision, Session, Workspace } from './types'
 
 export type PeriodKind = 'week' | 'month'
 
@@ -83,7 +83,22 @@ export function summarize(
   const empty = rows.filter((r) => r.empty)
   const costUSD = sum(rows, (r) => r.cost ?? 0)
   const rejected = ds.filter((d) => REJECTED.has(d.decision))
+  const split = rows.filter((r) => r.claudeTokens).map((r) => r.claudeTokens as ClaudeTokens)
+  const claude = split.length
+    ? {
+        sessions: split.length,
+        input: split.reduce((t, x) => t + x.input, 0),
+        output: split.reduce((t, x) => t + x.output, 0),
+        cacheRead: split.reduce((t, x) => t + x.cacheRead, 0),
+        cacheWrite: split.reduce((t, x) => t + x.cacheWrite, 0)
+      }
+    : null
+  const prompt = claude ? claude.input + claude.cacheRead + claude.cacheWrite : 0
   return {
+    /** Claude Code sessions with a known token split; null when there are none. */
+    claude,
+    /** Share of Claude prompt tokens read from cache instead of sent fresh or written to it. */
+    cacheHitRate: prompt ? claude!.cacheRead / prompt : null,
     rows,
     decisions: ds,
     costUSD,

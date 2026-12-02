@@ -10,12 +10,17 @@ const line = (o: object) => JSON.stringify(o)
 test('sums the last cost-state of each Claude process', () => {
   const text = [
     line({ type: 'cost-state', startTime: 1, totalCostUSD: 0.2, totalDuration: 1000 }),
-    line({ type: 'cost-state', startTime: 1, totalCostUSD: 0.5, totalDuration: 3000 }),
+    line({ type: 'cost-state', startTime: 1, totalCostUSD: 0.5, totalDuration: 3000, modelUsage: { m: { inputTokens: 1, outputTokens: 2, cacheReadInputTokens: 30, cacheCreationInputTokens: 4 } } }),
     'not json',
     line({ type: 'cost-state', startTime: 2, totalCostUSD: 0.25, totalDuration: 500 }),
     line({ type: 'assistant', message: { content: [{ type: 'text', text: 'Nothing to review.' }] } })
   ].join('\n')
-  assert.deepEqual(parseClaudeTranscript(text), { costUSD: 0.75, durationMs: 3500, lastReply: 'Nothing to review.' })
+  assert.deepEqual(parseClaudeTranscript(text), {
+    costUSD: 0.75,
+    durationMs: 3500,
+    lastReply: 'Nothing to review.',
+    tokens: { input: 1, output: 2, cacheRead: 30, cacheWrite: 4 }
+  })
   assert.equal(parseClaudeTranscript(line({ type: 'user' })), null)
 })
 
@@ -64,6 +69,13 @@ test('summarizes a week: exact Claude cost, priced estimates, empty runs', () =>
   const withPrice = summarize(sessions, decisions, { ...DEFAULT_CONFIG, prices: { codex: 2 } }, ['b'], 'week', '2026-01-05')
   assert.equal(withPrice.costUSD, 5.5)
   assert.equal(withPrice.estimated, true)
+  assert.equal(noPrice.claude, null)
+  const withSplit = summarize(
+    [{ ...sessions[0], claudeTokens: { input: 10, output: 5, cacheRead: 80, cacheWrite: 10 } }, sessions[1]],
+    [], DEFAULT_CONFIG, ['b'], 'week', '2026-01-05'
+  )
+  assert.deepEqual(withSplit.claude, { sessions: 1, input: 10, output: 5, cacheRead: 80, cacheWrite: 10 })
+  assert.equal(withSplit.cacheHitRate, 0.8)
   const hidden = summarize(sessions, decisions, { ...DEFAULT_CONFIG, hiddenAgents: ['codex'] }, ['b'], 'week', '2026-01-05')
   assert.equal(hidden.rows.length, 2)
 })

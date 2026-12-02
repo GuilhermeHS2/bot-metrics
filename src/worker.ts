@@ -5,7 +5,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import type { Decision, MetricsData, Session } from './types'
+import type { ClaudeTokens, Decision, MetricsData, Session } from './types'
 import './protocol'
 
 const CLAUDE_DIR = process.env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude')
@@ -15,7 +15,7 @@ export const DECISIONS_FILE = join('.orca-metrics', 'decisions.jsonl')
 const HISTORY_LIMIT = 200
 const ARCHIVE = 'sessions'
 
-export type ClaudeCost = { costUSD: number; durationMs: number; lastReply: string }
+export type ClaudeCost = { costUSD: number; durationMs: number; lastReply: string; tokens: ClaudeTokens }
 
 /** Claude Code writes `cost-state` lines, cumulative per process (`startTime`): a resumed
  *  session adds the last line of each process. */
@@ -39,11 +39,18 @@ export function parseClaudeTranscript(text: string): ClaudeCost | null {
   if (!lastByProcess.size) return null
   let costUSD = 0
   let durationMs = 0
+  const tokens: ClaudeTokens = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
   for (const s of lastByProcess.values()) {
     costUSD += Number(s.totalCostUSD) || 0
     durationMs += Number(s.totalDuration) || 0
+    for (const m of Object.values<any>(s.modelUsage ?? {})) {
+      tokens.input += Number(m?.inputTokens) || 0
+      tokens.output += Number(m?.outputTokens) || 0
+      tokens.cacheRead += Number(m?.cacheReadInputTokens) || 0
+      tokens.cacheWrite += Number(m?.cacheCreationInputTokens) || 0
+    }
   }
-  return { costUSD, durationMs, lastReply: lastReply.slice(0, 300) }
+  return { costUSD, durationMs, lastReply: lastReply.slice(0, 300), tokens }
 }
 
 /** Lines are written by a bot: anything malformed is skipped, every field coerced to text. */
@@ -130,6 +137,7 @@ export async function loadMetrics(orca: OrcaWorkerApi): Promise<MetricsData> {
       durationMs: exact?.durationMs ?? Math.max(0, s.updatedAt - at),
       tokens: s.totalTokens,
       costUSD: exact?.costUSD ?? null,
+      claudeTokens: exact?.tokens ?? null,
       lastReply: exact?.lastReply ?? null
     })
   }

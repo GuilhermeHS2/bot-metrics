@@ -4,6 +4,7 @@ An [Orca](https://github.com/stablyai/orca) sidebar panel that shows what your b
 
 - Cost, time and tokens for every session, per bot or workspace you choose.
 - Runs that found nothing to do, and what they cost.
+- For Claude Code, cache reads and writes and the cache hit rate: a low rate means every run pays to rebuild its context.
 - Decisions your bots log (approved, rejected, bug, ...) with the reasons for rejections, and the cost per decision.
 - English, or Portuguese when Orca runs in Portuguese.
 
@@ -14,6 +15,7 @@ An [Orca](https://github.com/stablyai/orca) sidebar panel that shows what your b
 | Cost | **Exact**, read from its transcripts in `~/.claude/projects` (`CLAUDE_CONFIG_DIR` is honored) | **Estimated**: tokens × a price per 1M tokens you set in Settings, shown with `~` |
 | Time | Active time the agent worked | From session start to its last update |
 | Runs with nothing to do | Detected from the final reply | Not available |
+| Tokens | Split into fresh input, output, cache read and cache write, with the cache hit rate | Total only |
 
 Why: Orca's session history (`agent.listSessions`) gives every agent's total tokens, but not the model, the cache split or the conversation. Only Claude Code leaves a transcript with its own cost on disk. The Claude cost is the API list price Claude Code computes, not your subscription bill.
 
