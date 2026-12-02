@@ -9,7 +9,7 @@ const SHOWN_FROM = 0.005
 
 export function Money({ v }: { v: View }) {
   const { t, fmt } = v
-  const all = moneyBreakdown(v.d.breakdowns ?? [], v.ids, v.kind, v.period, v.rate)
+  const all = moneyBreakdown(v.breakdowns, v.ids, v.kind, v.period, v.rate)
   const m = { ...all, cats: all.cats.filter((c) => c.total >= SHOWN_FROM) }
   if (!m.cats.length) return <EmptyState icon="bar-chart-3" title={t.noBreakdown} />
   const pct = (n: number) => `${Math.round((n / m.total) * 100)}%`

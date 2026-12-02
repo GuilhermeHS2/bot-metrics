@@ -1,7 +1,7 @@
 // What every tab of the panel draws from, computed once per render in src/panel.tsx.
 import type { Config, PeriodKind, Rate, Row } from './aggregate'
 import type { Strings } from './i18n'
-import type { MetricsData } from './types'
+import type { DayBreakdown, MetricsData } from './types'
 
 export type View = {
   d: MetricsData
@@ -19,4 +19,6 @@ export type View = {
   name: (id: string | null) => string
   /** The period's priced runs, in the shown currency. */
   rows: Row[]
+  /** The period's per-day split for the scope; empty until the worker answers. */
+  breakdowns: DayBreakdown[]
 }

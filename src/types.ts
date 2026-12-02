@@ -21,8 +21,10 @@ export type Session = {
   /** Claude: active time from its transcript. Others: last update minus start. */
   durationMs: number
   tokens: number
-  /** Exact cost, only for Claude Code sessions whose transcript is on this machine. */
+  /** Claude Code cost from its transcript: exact, or estimated from its calls when `estimated`. */
   costUSD: number | null
+  /** Claude only: the run has no cost line (it crashed), so `costUSD` is an estimate. */
+  estimated?: boolean
   /** Claude only: input, output and cache tokens. Missing in sessions archived before 0.2.0. */
   claudeTokens?: ClaudeTokens | null
   claudeCostSplit?: ClaudeCostSplit | null
@@ -46,4 +48,4 @@ export type Decision = {
 /** Money of the runs of one workspace on one local day, summed. */
 export type DayBreakdown = { day: string; workspaceId: string; items: Breakdown; ideas: IdeaInputs; runs: number }
 
-export type MetricsData = { workspaces: Workspace[]; sessions: Session[]; decisions: Decision[]; truncated: boolean; errors: string[]; breakdowns: DayBreakdown[] }
+export type MetricsData = { workspaces: Workspace[]; sessions: Session[]; decisions: Decision[]; truncated: boolean; errors: string[] }

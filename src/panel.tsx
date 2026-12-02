@@ -27,6 +27,7 @@ import {
   DEFAULT_EMPTY_PATTERN,
   duration,
   money,
+  periodKey,
   periods,
   summarize,
   trackedIds,
@@ -37,7 +38,7 @@ import {
 } from './aggregate'
 import { CURRENCIES, rateAt } from './currency'
 import { strings, type Strings } from './i18n'
-import { config, data, failure, kind, loading, period, rates, scope } from './state'
+import { breakdowns, config, data, failure, kind, loading, period, rates, scope } from './state'
 import { Money } from './tabs/money'
 import { Optimize } from './tabs/optimize'
 import { Replay } from './tabs/replay'
@@ -49,6 +50,7 @@ async function load(): Promise<void> {
   set(loading, true)
   try {
     set(data, await plugin.request('metrics.load', undefined, { timeoutMs: 120000 }))
+    set(breakdowns, null)
     set(failure, null)
   } catch (e) {
     set(failure, (e as Error).message)
@@ -69,6 +71,18 @@ async function loadRates(): Promise<void> {
     set(rates, { currency: c.currency, rates: r.rates, stale: r.stale })
   } catch {
     set(rates, { currency: c.currency, rates: {}, stale: true })
+  }
+}
+
+let asked: string | null = null
+/** Asks the worker for one selection's split; the answer is kept only if that selection is still the one shown. */
+async function loadBreakdowns(key: string, ids: string[], from: number, to: number): Promise<void> {
+  asked = key
+  try {
+    const days = await plugin.request('metrics.breakdown', { ids, from, to }, { timeoutMs: 60000 })
+    if (asked === key) set(breakdowns, { key, days })
+  } catch {
+    if (asked === key) set(breakdowns, { key, days: [] })
   }
 }
 
@@ -321,8 +335,21 @@ export default function Panel() {
   const p = read(period) ?? list[0]
   const conv = conversion(c, t)
   const fmt = (n: number) => money(n, conv.currency, env.locale)
+  // The split only covers the period's runs, so ask for the days they span.
+  const ats = d.sessions.filter((s) => s.workspaceId && ids.includes(s.workspaceId) && periodKey(s.at, k) === p).map((s) => s.at)
+  const key = JSON.stringify([ids, k, p, d.sessions.length])
+  const got = read(breakdowns)
+  if (p && ats.length && got?.key !== key && asked !== key) {
+    const from = new Date(Math.min(...ats)).setHours(0, 0, 0, 0)
+    // set() inside render is batched away; ask on the next tick.
+    setTimeout(() => loadBreakdowns(key, ids, from, Math.max(...ats) + 1), 0)
+  }
   const v: View | null = p
-    ? { d, t, c, ids, scope: ids.length === 1 && sc !== 'all' ? sc : 'all', kind: k, period: p, rate: conv.rate, fmt, name, rows: summarize(d.sessions, d.decisions, c, ids, k, p, conv.rate).rows }
+    ? {
+        d, t, c, ids, scope: ids.length === 1 && sc !== 'all' ? sc : 'all', kind: k, period: p, rate: conv.rate, fmt, name,
+        rows: summarize(d.sessions, d.decisions, c, ids, k, p, conv.rate).rows,
+        breakdowns: got?.key === key ? got.days : []
+      }
     : null
 
   return (

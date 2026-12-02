@@ -86,7 +86,7 @@ export function priced(s: Session, config: Config, isEmpty: (r: string | null) =
     ...s,
     cost: usd === null ? null : usd * r,
     claudeCostSplit: split ? { input: split.input * r, output: split.output * r, cacheRead: split.cacheRead * r, cacheWrite: split.cacheWrite * r } : split,
-    estimated: s.costUSD === null && usd !== null,
+    estimated: s.estimated === true || (s.costUSD === null && usd !== null),
     empty: isEmpty(s.lastReply)
   }
 }

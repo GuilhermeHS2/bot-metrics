@@ -57,7 +57,7 @@ export function Replay({ v }: { v: View }) {
                 n: String(i + 1) + (s.seg && i > 0 ? ` ⟲ ${t.compacted}` : ''),
                 time: new Date(s.t).toLocaleTimeString(env.locale),
                 ctx: s.ctx.toLocaleString(env.locale),
-                cost: fmt(s.usd * v.rate(s.t)),
+                cost: (r.replay!.estimated ? '~' : '') + fmt(s.usd * v.rate(s.t)),
                 added: s.add.slice(0, 3).map(([c, k, n]) => `${CATS[c] ?? ''} ${k} (${n.toLocaleString(env.locale)})`).join(', ')
               }
             }))}

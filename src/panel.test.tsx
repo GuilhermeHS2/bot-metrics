@@ -12,8 +12,9 @@ const load = () => ({
   ],
   decisions: [{ workspaceId: 'b', at, card: 'X-1', decision: 'rejected', category: 'ci', reason: 'CI failing' }],
   truncated: false,
-  errors: [],
-  breakdowns: [
+  errors: []
+})
+const breakdown = () => [
     {
       day: localDay(at),
       workspaceId: 'b',
@@ -21,13 +22,12 @@ const load = () => ({
       runs: 2,
       ideas: { longTailUSD: 0, cacheRewriteUSD: 1, startupTokens: 9000, compactions: 0, calls: 3 }
     }
-  ]
-})
-const replay = () => ({ steps: [{ t: at, ctx: 12345, out: 10, w: 1, seg: 1, add: [[1, 'sed', 500]], usd: 0.2 }], subagents: [], capped: false })
+]
+const replay = () => ({ steps: [{ t: at, ctx: 12345, out: 10, w: 1, seg: 1, add: [[1, 'sed', 500]], usd: 0.2 }], subagents: [], capped: false, estimated: true })
 const drawn = (view: { tree(): unknown }) => JSON.stringify(view.tree())
 
 test('shows the summary, where the money went, ideas and a replay', async () => {
-  const host = mockHost({ requests: { 'metrics.load': load, 'metrics.replay': replay } })
+  const host = mockHost({ requests: { 'metrics.load': load, 'metrics.breakdown': breakdown, 'metrics.replay': replay } })
   const view = await mount(panel, { host })
   for (const want of ['3.00', '1 (50%)', 'CI failing', '(empty) Review run', 'Cache hit rate', '70%']) assert.ok(drawn(view).includes(want), want)
   await view.select({ type: 'Tabs' }, 'money')
@@ -36,7 +36,7 @@ test('shows the summary, where the money went, ideas and a replay', async () => 
   for (const want of ['Keep the cache warm between runs', 'Check for work before starting the model']) assert.ok(drawn(view).includes(want), want)
   await view.select({ type: 'Tabs' }, 'replay')
   await view.select({ type: 'Select', label: 'Run' }, '1')
-  for (const want of ['12,345', 'Shell output sed', '0.20']) assert.ok(drawn(view).includes(want), want)
+  for (const want of ['12,345', 'Shell output sed', '~$0.20']) assert.ok(drawn(view).includes(want), want)
   await view.select({ type: 'Tabs' }, 'settings')
   for (const want of ['Review bot (2)', 'claude: USD per 1M tokens', 'nothing', 'Currency']) assert.ok(drawn(view).includes(want), want)
   assert.deepEqual(view.errors, [])

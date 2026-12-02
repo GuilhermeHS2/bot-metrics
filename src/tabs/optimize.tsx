@@ -9,7 +9,7 @@ const draft = atom('')
 
 export function Optimize({ v }: { v: View }) {
   const { t, fmt, c } = v
-  const list = ideas(v.d.breakdowns ?? [], v.rows, v.ids, v.kind, v.period, v.rate)
+  const list = ideas(v.breakdowns, v.rows, v.ids, v.kind, v.period, v.rate)
   const all = rowsFor(v.d.sessions, c, v.ids, v.rate)
   const notes = c.notes.filter((n) => !n.workspaceId || v.ids.includes(n.workspaceId))
   const text = read(draft)
