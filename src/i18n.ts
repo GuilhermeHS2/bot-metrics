@@ -1,5 +1,6 @@
 // UI text: English, or Portuguese when Orca runs in pt.
 import type { PeriodKind } from './aggregate'
+import type { IdeaId } from './ideas'
 
 const en = {
   title: 'Bot Spend Tracker',
@@ -38,7 +39,7 @@ const en = {
   cacheWrite: 'Cache write',
   cacheHitRate: 'Cache hit rate',
   cacheHint:
-    'Hit rate = cache read ÷ all prompt tokens. The USD per line is the exact cost split by each model’s prices. A cache read costs 2.5% to 10% of fresh input depending on the model (5% on Opus 5.5), a cache write 125% (5-minute cache) or 200% (1-hour cache): a low hit rate means every run pays to rebuild its context.',
+    'Hit rate = cache read ÷ all prompt tokens. The amount per line is the exact cost split by each model’s prices. A cache read costs 2.5% to 10% of fresh input depending on the model (5% on Opus 5.5), a cache write 125% (5-minute cache) or 200% (1-hour cache): a low hit rate means every run pays to rebuild its context.',
   unpricedTitle: (n: number) => `${n} session(s) without a cost`,
   unpricedHint: 'Set a price per 1M tokens for that agent in Settings to estimate it.',
   decisionsByType: 'Decisions by type',
@@ -69,7 +70,78 @@ const en = {
   emptyPattern: 'Final reply that means "nothing to do" (regex)',
   emptyPatternHint: 'Matched against the start of a Claude Code session’s final reply, ignoring case. Write it to fit how your bot answers.',
   resetPattern: 'Reset pattern',
-  resetTracked: 'Track the default'
+  resetTracked: 'Track the default',
+  money: 'Where money goes',
+  optimize: 'Optimize',
+  replay: 'Replay',
+  category: 'Category',
+  amount: 'Amount',
+  share: 'Share',
+  paidAgain: 'Paid again',
+  moneyHint:
+    'Exact: each Claude Code run’s cost split over what its context held. What a call adds pays the cache write; everything it carries pays the cache read again. Paid again = what blocks cost after the call that brought them in.',
+  topKeys: (cat: string) => `${cat}: largest items`,
+  noBreakdown: 'No breakdown here: only Claude Code runs with their transcript on this machine have one.',
+  idea: 'Idea',
+  effort: 'Effort',
+  efforts: { quick: 'quick', medium: 'medium', bigger: 'bigger' } as Record<'quick' | 'medium' | 'bigger', string>,
+  costsNow: 'Costs now',
+  couldSave: 'Could save',
+  bots: 'Bots',
+  ideasHint: 'Savings are rough estimates to rank where to look; the costs are exact.',
+  noIdeas: 'Nothing worth changing in this period.',
+  ideaTitle: (id: IdeaId, key?: string): string =>
+    ({
+      'empty-runs': 'Check for work before starting the model',
+      'cache-rewrite': 'Keep the cache warm between runs',
+      startup: 'Trim the start-up context',
+      'tool-lists': 'Load fewer tools mid-run',
+      'file-dumps': 'Print less of each file',
+      'gh-output': 'Ask GitHub for less',
+      'big-file': `Split or summarize ${key ?? 'the most read file'}`,
+      thinking: 'Lower the thinking effort',
+      'long-runs': 'Keep runs short',
+      compactions: 'Avoid compactions'
+    })[id],
+  ideaSteps: (id: IdeaId): string =>
+    ({
+      'empty-runs': 'Add a script step that exits before the model starts when there is nothing to do, or run the bot less often.',
+      'cache-rewrite':
+        'Each run’s first call writes the whole start-up context to cache again, because the previous run was longer ago than the cache lives (1 hour, or 5 minutes). Run closer together than that, or less often with more work per run.',
+      startup: 'Shorten the system prompt, the rules files (CLAUDE.md, SOUL.md) and the tools loaded at start.',
+      'tool-lists': 'Turn off MCP servers, skills and agents the bot never uses.',
+      'file-dumps': 'Ask for line ranges (sed -n, head) or grep instead of printing whole files.',
+      'gh-output': 'Use --json with only the fields needed, limit lists, and prefer --stat to full diffs.',
+      'big-file': 'This file is read often: split it, or keep a short summary the bot reads instead.',
+      thinking: 'Thinking is re-read by every later call: lower the effort for routine steps.',
+      'long-runs': 'Calls after the 60th re-read a large context: split the work into smaller runs.',
+      compactions: 'The context filled up and was summarized: split the work or trim what the bot reads.'
+    })[id],
+  didItWork: 'Did it work?',
+  notesHint: 'Note each change you make. Cost per run in the 3 days before and after it is compared, for the bot selected above (or all).',
+  notePlaceholder: 'What did you change?',
+  addNote: 'Add note',
+  note: 'Change',
+  before: 'Before',
+  after: 'After',
+  runs: 'Runs',
+  remove: 'Remove',
+  noNotes: 'No notes yet.',
+  pickRun: 'Run',
+  call: '#',
+  context: 'Context',
+  added: 'Added',
+  compacted: 'compacted',
+  capped: 'Only the first 1,500 calls are shown.',
+  subagents: 'Subagents',
+  noClaudeRuns: 'No Claude Code runs in this period.',
+  replayGone: 'This run’s transcript is no longer on this machine.',
+  currency: 'Currency',
+  manualRate: (cur: string) => `Fixed rate: ${cur} per 1 USD (empty = daily rates)`,
+  currencyHint:
+    'Other than USD, daily rates come from the European Central Bank through frankfurter.dev: only the currency code and dates are sent. Each run uses its own day’s rate. USD makes no request.',
+  ratesMissing: (cur: string) => `No ${cur} exchange rates (offline?): amounts are in USD.`,
+  ratesStale: 'Exchange rates could not be updated; the last saved ones are used.'
 }
 
 export type Strings = typeof en
@@ -112,7 +184,7 @@ const pt: Strings = {
   cacheWrite: 'Escrita de cache',
   cacheHitRate: 'Aproveitamento do cache',
   cacheHint:
-    'Aproveitamento = leitura de cache ÷ todos os tokens de entrada. O valor em US$ de cada linha é o custo exato dividido pelos preços de cada modelo. Ler do cache custa de 2,5% a 10% da entrada nova conforme o modelo (5% no Opus 5.5), escrever no cache 125% (cache de 5 min) ou 200% (cache de 1 h): aproveitamento baixo indica que cada run paga para remontar o contexto.',
+    'Aproveitamento = leitura de cache ÷ todos os tokens de entrada. O valor de cada linha é o custo exato dividido pelos preços de cada modelo. Ler do cache custa de 2,5% a 10% da entrada nova conforme o modelo (5% no Opus 5.5), escrever no cache 125% (cache de 5 min) ou 200% (cache de 1 h): aproveitamento baixo indica que cada run paga para remontar o contexto.',
   unpricedTitle: (n) => `${n} sessão(ões) sem custo`,
   unpricedHint: 'Defina o preço por 1M de tokens desse agente em Configurar para estimar.',
   decisionsByType: 'Decisões por tipo',
@@ -143,7 +215,78 @@ const pt: Strings = {
   emptyPattern: 'Resposta final que significa "nada a fazer" (regex)',
   emptyPatternHint: 'Comparado com o início da resposta final de uma sessão do Claude Code, sem diferenciar maiúsculas. Ajuste ao jeito que o seu bot responde.',
   resetPattern: 'Restaurar padrão',
-  resetTracked: 'Voltar ao padrão'
+  resetTracked: 'Voltar ao padrão',
+  money: 'Para onde vai o dinheiro',
+  optimize: 'Economizar',
+  replay: 'Replay',
+  category: 'Categoria',
+  amount: 'Valor',
+  share: 'Parte',
+  paidAgain: 'Pago de novo',
+  moneyHint:
+    'Exato: o custo de cada run do Claude Code dividido pelo que havia no contexto. O que uma chamada adiciona paga a escrita de cache; tudo o que ela carrega paga a leitura de novo. Pago de novo = o que os blocos custaram depois da chamada que os trouxe.',
+  topKeys: (cat) => `${cat}: maiores itens`,
+  noBreakdown: 'Sem divisão aqui: só runs do Claude Code com o transcript nesta máquina têm.',
+  idea: 'Ideia',
+  effort: 'Esforço',
+  efforts: { quick: 'rápido', medium: 'médio', bigger: 'maior' },
+  costsNow: 'Custa hoje',
+  couldSave: 'Pode economizar',
+  bots: 'Bots',
+  ideasHint: 'A economia é uma estimativa grosseira para ordenar onde olhar; os custos são exatos.',
+  noIdeas: 'Nada que valha mudar neste período.',
+  ideaTitle: (id, key) =>
+    ({
+      'empty-runs': 'Verificar se há trabalho antes de chamar o modelo',
+      'cache-rewrite': 'Manter o cache quente entre runs',
+      startup: 'Enxugar o contexto inicial',
+      'tool-lists': 'Carregar menos ferramentas no meio do run',
+      'file-dumps': 'Imprimir menos de cada arquivo',
+      'gh-output': 'Pedir menos ao GitHub',
+      'big-file': `Dividir ou resumir ${key ?? 'o arquivo mais lido'}`,
+      thinking: 'Diminuir o esforço de raciocínio',
+      'long-runs': 'Manter os runs curtos',
+      compactions: 'Evitar compactações'
+    })[id],
+  ideaSteps: (id) =>
+    ({
+      'empty-runs': 'Adicione um passo de script que sai antes de o modelo começar quando não há nada a fazer, ou rode o bot com menos frequência.',
+      'cache-rewrite':
+        'A primeira chamada de cada run escreve todo o contexto inicial no cache de novo, porque o run anterior foi há mais tempo do que o cache dura (1 hora, ou 5 minutos). Rode com intervalo menor que isso, ou com menos frequência e mais trabalho por run.',
+      startup: 'Encurte o prompt de sistema, os arquivos de regras (CLAUDE.md, SOUL.md) e as ferramentas carregadas no início.',
+      'tool-lists': 'Desligue servidores MCP, skills e agentes que o bot nunca usa.',
+      'file-dumps': 'Peça trechos de linhas (sed -n, head) ou use grep em vez de imprimir arquivos inteiros.',
+      'gh-output': 'Use --json só com os campos necessários, limite listas e prefira --stat a diffs completos.',
+      'big-file': 'Esse arquivo é lido com frequência: divida-o ou mantenha um resumo curto para o bot ler.',
+      thinking: 'O raciocínio é relido por todas as chamadas seguintes: diminua o esforço nos passos de rotina.',
+      'long-runs': 'Chamadas depois da 60ª releem um contexto grande: divida o trabalho em runs menores.',
+      compactions: 'O contexto encheu e foi resumido: divida o trabalho ou reduza o que o bot lê.'
+    })[id],
+  didItWork: 'Deu certo?',
+  notesHint: 'Anote cada mudança que fizer. O custo por run nos 3 dias antes e depois é comparado, para o bot escolhido acima (ou todos).',
+  notePlaceholder: 'O que você mudou?',
+  addNote: 'Anotar',
+  note: 'Mudança',
+  before: 'Antes',
+  after: 'Depois',
+  runs: 'Runs',
+  remove: 'Remover',
+  noNotes: 'Nenhuma anotação ainda.',
+  pickRun: 'Run',
+  call: '#',
+  context: 'Contexto',
+  added: 'Adicionado',
+  compacted: 'compactado',
+  capped: 'Só as primeiras 1.500 chamadas aparecem.',
+  subagents: 'Subagentes',
+  noClaudeRuns: 'Nenhum run do Claude Code neste período.',
+  replayGone: 'O transcript deste run não está mais nesta máquina.',
+  currency: 'Moeda',
+  manualRate: (cur) => `Taxa fixa: ${cur} por 1 USD (vazio = taxa do dia)`,
+  currencyHint:
+    'Fora o USD, as taxas diárias vêm do Banco Central Europeu pelo frankfurter.dev: só o código da moeda e as datas são enviados. Cada run usa a taxa do seu dia. Em USD nada é pedido.',
+  ratesMissing: (cur) => `Sem taxas de ${cur} (sem internet?): valores em USD.`,
+  ratesStale: 'Não consegui atualizar as taxas de câmbio; uso as últimas salvas.'
 }
 
 export const strings = (locale: string): Strings => (locale.toLowerCase().startsWith('pt') ? pt : en)

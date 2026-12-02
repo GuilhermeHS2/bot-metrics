@@ -1,7 +1,13 @@
 // Parsing and aggregation over synthetic transcripts, decision logs and sessions.
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
-import { parseClaudeTranscript, parseDecisions, splitModelCost } from './worker'
+import { claudeFolder, dayBreakdowns } from './worker'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { parseDecisions } from './worker'
+import { parseClaudeTranscript } from './run'
+import { splitModelCost } from './pricing'
 import { DEFAULT_CONFIG, periodKey, summarize, trackedIds } from './aggregate'
 import type { Session } from './types'
 
@@ -116,4 +122,148 @@ test('splits a real Opus 5.5 cost exactly by token kind', () => {
   // Parts always add up to the charged cost, minus web searches.
   const other = splitModelCost('claude-unknown-9', { ...usage, webSearchRequests: 2, costUSD: 1 })
   close(other.input + other.output + other.cacheRead + other.cacheWrite, 0.98)
+})
+
+test('names a workspace\'s Claude folder the way Claude Code does', () => {
+  assert.equal(claudeFolder('/Users/a/.orca/bots/x'), '-Users-a--orca-bots-x')
+})
+
+test('sums breakdowns per local day and workspace', () => {
+  const at = new Date(2026, 10, 30, 9).getTime()
+  const run = (id: string, ws: string, usd: number): Session => ({
+    id, agent: 'claude', title: id, workspaceId: ws, at, durationMs: 0, tokens: 0, costUSD: usd, lastReply: null,
+    breakdown: { 'Shell output|sed': [usd, usd] }, ideas: { longTailUSD: 0, cacheRewriteUSD: usd, startupTokens: 10, compactions: 0, calls: 2 }
+  })
+  const days = dayBreakdowns([run('1', 'w', 1), run('2', 'w', 2), run('3', 'v', 4), { ...run('4', 'w', 8), breakdown: null }])
+  const w = days.find((d) => d.workspaceId === 'w')!
+  assert.equal(days.length, 2)
+  assert.equal(w.day, '2026-11-30')
+  assert.equal(w.runs, 2)
+  assert.deepEqual(w.items['Shell output|sed'], [3, 3])
+  assert.equal(w.ideas.cacheRewriteUSD, 3)
+})
+
+function claudeHome(ws: string, files: Record<string, string>): string {
+  const home = mkdtempSync(join(tmpdir(), 'bst-'))
+  const dir = join(home, 'projects', claudeFolder(ws))
+  mkdirSync(dir, { recursive: true })
+  for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text)
+  process.env.CLAUDE_CONFIG_DIR = home
+  return dir
+}
+const transcript = (calls: number) => [
+  line({ type: 'user', timestamp: '2026-11-30T10:00:00Z', message: { content: 'Triage new bugs' } }),
+  ...Array.from({ length: calls }, (_, i) =>
+    line({ type: 'assistant', timestamp: '2026-11-30T10:00:01Z', message: { id: 'm' + i, model: 'claude-opus-5-5', content: [{ type: 'text', text: 'Nothing to triage' }], usage: { input_tokens: 0, cache_creation_input_tokens: 10, cache_read_input_tokens: 3000 + i, output_tokens: 1 } } })),
+  line({ type: 'cost-state', startTime: 1, totalCostUSD: 0.3, totalDuration: 5000 })
+].join('\n')
+const oneWorkspace = (path: string) => mockHost({
+  results: {
+    'workspace.list': () => ({ workspaces: [{ id: 'w', kind: 'folder', name: 'W', path, branch: null, hostId: 'local' }], truncated: false }),
+    'agent.listSessions': () => ({ sessions: [], truncated: false })
+  }
+})
+
+test('finds Claude runs Orca no longer lists, and replays one', async () => {
+  claudeHome('/tmp/bst-ws', { 'run-1.jsonl': transcript(3) })
+  const worker = await mountWorker(main, { host: oneWorkspace('/tmp/bst-ws') })
+  const r: any = await worker.request('metrics.load')
+  assert.equal(r.sessions.length, 1)
+  assert.equal(r.sessions[0].title, 'Triage new bugs')
+  assert.equal(r.sessions[0].costUSD, 0.3)
+  assert.equal(r.sessions[0].breakdown, undefined)
+  assert.equal(((await worker.request('metrics.breakdown', { ids: ['w'], from: 0, to: Date.now() })) as any[]).length, 1)
+  const replay: any = await worker.request('metrics.replay', { sessionId: 'run-1' })
+  assert.equal(replay.steps.length, 3)
+  assert.equal(replay.capped, false)
+  await worker.deactivate()
+})
+
+test('caps a replay at 1,500 calls', async () => {
+  claudeHome('/tmp/bst-long', { 'long.jsonl': transcript(1501) })
+  const worker = await mountWorker(main, { host: oneWorkspace('/tmp/bst-long') })
+  const replay: any = await worker.request('metrics.replay', { sessionId: 'long' })
+  assert.equal(replay.capped, true)
+  assert.equal(replay.steps.length, 1500)
+  await worker.deactivate()
+})
+
+// Final review fixes.
+const bd = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`File reads|some-fairly-long-file-name-number-${i}.ts`, [0.001234, 0.012345]]))
+const claudeRun = (id: string, at: number, extra: Partial<Session> = {}): Session => ({
+  id, agent: 'claude', title: 'Review open pull requests', workspaceId: 'w', at, durationMs: 1000, tokens: 10, costUSD: 2, lastReply: 'done',
+  breakdown: { 'Shell output|sed': [1, 2] }, ideas: { longTailUSD: 0, cacheRewriteUSD: 1, startupTokens: 5, compactions: 0, calls: 2 }, ...extra
+})
+
+test('keeps the archived cost when a listed run\'s transcript is gone', async () => {
+  claudeHome('/tmp/bst-gone', {})
+  const at = Date.UTC(2026, 10, 30, 10)
+  const host = mockHost({
+    storage: { 'sessions:2026-11-30': [claudeRun('x', at)] },
+    results: {
+      'workspace.list': () => ({ workspaces: [{ id: 'w', kind: 'folder', name: 'W', path: '/tmp/bst-gone', branch: null, hostId: 'local' }], truncated: false }),
+      'agent.listSessions': () => ({ sessions: [{ sessionId: 'x', agent: 'claude', title: 'Review open pull requests', workspaceId: 'w', hostId: 'local', branch: null, createdAt: at, updatedAt: at + 1000, messageCount: 2, totalTokens: 10, running: false }], truncated: false })
+    }
+  })
+  const worker = await mountWorker(main, { host })
+  const r: any = await worker.request('metrics.load')
+  assert.equal(r.sessions[0].costUSD, 2)
+  const days: any = await worker.request('metrics.breakdown', { ids: ['w'], from: at - 86400000, to: at + 86400000 })
+  assert.equal(days.length, 1)
+  await worker.deactivate()
+})
+
+test('sends breakdowns only for the asked workspaces and dates', async () => {
+  claudeHome('/tmp/bst-scope', {})
+  const at = Date.UTC(2026, 10, 30, 10)
+  const host = mockHost({
+    storage: { 'sessions:2026-11-30': [claudeRun('a', at), { ...claudeRun('b', at), workspaceId: 'v' }], 'sessions:2026-10-01': [claudeRun('c', Date.UTC(2026, 9, 1, 10))] },
+    results: {
+      'workspace.list': () => ({ workspaces: [{ id: 'w', kind: 'folder', name: 'W', path: '/tmp/bst-scope', branch: null, hostId: 'local' }], truncated: false }),
+      'agent.listSessions': () => ({ sessions: [], truncated: false })
+    }
+  })
+  const worker = await mountWorker(main, { host })
+  const r: any = await worker.request('metrics.load')
+  assert.equal(r.breakdowns, undefined)
+  const days: any = await worker.request('metrics.breakdown', { ids: ['w'], from: at - 86400000, to: at + 86400000 })
+  assert.deepEqual(days.map((d: any) => d.workspaceId), ['w'])
+  await worker.deactivate()
+})
+
+test('splits a busy day over several storage keys, each under 256 KiB', async () => {
+  claudeHome('/tmp/bst-busy', {})
+  const at = Date.UTC(2026, 10, 30, 10)
+  const many = Array.from({ length: 300 }, (_, i) => claudeRun('s' + i, at + i, { breakdown: bd(12) }))
+  const host = mockHost({
+    storage: { sessions: many },
+    results: {
+      'workspace.list': () => ({ workspaces: [{ id: 'w', kind: 'folder', name: 'W', path: '/tmp/bst-busy', branch: null, hostId: 'local' }], truncated: false }),
+      'agent.listSessions': () => ({ sessions: [], truncated: false })
+    }
+  })
+  const worker = await mountWorker(main, { host })
+  const r: any = await worker.request('metrics.load')
+  assert.deepEqual(r.errors, [])
+  const stored = host.data().storage as Record<string, unknown[]>
+  const keys = Object.keys(stored).filter((k) => k.startsWith('sessions:2026-11-30'))
+  assert.ok(keys.length > 1, 'chunked')
+  for (const k of keys) assert.ok(JSON.stringify(stored[k]).length < 262144, k)
+  assert.equal(keys.reduce((t, k) => t + stored[k].length, 0), 300)
+  await worker.deactivate()
+  const again = await mountWorker(main, { host })
+  assert.equal(((await again.request('metrics.load')) as any).sessions.length, 300)
+  await again.deactivate()
+})
+
+test('prices a run with no cost line as an estimate, marked so', async () => {
+  const text = transcript(3).split('\n').filter((l) => !l.includes('cost-state')).join('\n')
+  claudeHome('/tmp/bst-crash', { 'crash.jsonl': text })
+  const worker = await mountWorker(main, { host: oneWorkspace('/tmp/bst-crash') })
+  const r: any = await worker.request('metrics.load')
+  assert.ok(r.sessions[0].costUSD > 0)
+  assert.equal(r.sessions[0].estimated, true)
+  const replay: any = await worker.request('metrics.replay', { sessionId: 'crash' })
+  assert.equal(replay.estimated, true)
+  await worker.deactivate()
 })

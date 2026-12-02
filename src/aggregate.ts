@@ -12,10 +12,23 @@ export type Config = {
   prices: Record<string, number>
   /** Case-insensitive regex on a Claude session's final reply: a match is a run with nothing to do. */
   emptyPattern: string
+  /** Currency amounts are shown in; USD needs no exchange rate. */
+  currency: string
+  /** Units of `currency` per USD typed by the user; 0 uses daily rates. */
+  manualRate: number
+  /** Changes the user made, to compare cost per run before and after. */
+  notes: Note[]
 }
 
+export type Note = { at: number; text: string; workspaceId: string | null }
+
 export const DEFAULT_EMPTY_PATTERN = '^\\s*(nada|nenhum|nenhuma|nothing|no |none)'
-export const DEFAULT_CONFIG: Config = { tracked: null, hiddenAgents: [], prices: {}, emptyPattern: DEFAULT_EMPTY_PATTERN }
+export const DEFAULT_CONFIG: Config = { tracked: null, hiddenAgents: [], prices: {}, emptyPattern: DEFAULT_EMPTY_PATTERN, currency: 'USD', manualRate: 0, notes: [] }
+/** Settings saved by an older version lack newer fields. */
+export const withDefaults = (c: Partial<Config> | null | undefined): Config => ({ ...DEFAULT_CONFIG, ...c })
+/** Converts USD at a moment into the chosen currency. */
+export type Rate = (at: number) => number
+const usdRate: Rate = () => 1
 
 /** Orca bots live in ~/.orca/bots/<name>; with none, every workspace counts. */
 export function trackedIds(config: Config, workspaces: readonly Workspace[]): string[] {
@@ -35,6 +48,11 @@ export function emptyMatcher(pattern: string): (reply: string | null) => boolean
 }
 
 const pad = (n: number) => String(n).padStart(2, '0')
+/** The local calendar day of a moment, `YYYY-MM-DD`. */
+export function localDay(ms: number): string {
+  const d = new Date(ms)
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
+}
 
 /** Local-time period a moment falls in: "2026-12" for a month, the Monday "2026-11-30" for a week. */
 export function periodKey(ms: number, kind: PeriodKind): string {
@@ -58,11 +76,28 @@ export const REJECTED = new Set(['rejected', 'reprovada', 'reprovado'])
 
 export type Row = Session & { cost: number | null; estimated: boolean; empty: boolean | null }
 
-/** Exact cost when known, else tokens at the agent's price, else unknown. */
-export function priced(s: Session, config: Config, isEmpty: (r: string | null) => boolean | null): Row {
+/** Exact cost when known, else tokens at the agent's price, else unknown; in the chosen currency. */
+export function priced(s: Session, config: Config, isEmpty: (r: string | null) => boolean | null, rate: Rate = usdRate): Row {
   const price = config.prices[s.agent]
-  const cost = s.costUSD ?? (price > 0 ? (s.tokens / 1e6) * price : null)
-  return { ...s, cost, estimated: s.costUSD === null && cost !== null, empty: isEmpty(s.lastReply) }
+  const usd = s.costUSD ?? (price > 0 ? (s.tokens / 1e6) * price : null)
+  const r = rate(s.at)
+  const split = s.claudeCostSplit
+  return {
+    ...s,
+    cost: usd === null ? null : usd * r,
+    claudeCostSplit: split ? { input: split.input * r, output: split.output * r, cacheRead: split.cacheRead * r, cacheWrite: split.cacheWrite * r } : split,
+    estimated: s.estimated === true || (s.costUSD === null && usd !== null),
+    empty: isEmpty(s.lastReply)
+  }
+}
+
+/** Every priced run of the scope, any period. */
+export function rowsFor(sessions: readonly Session[], config: Config, scope: readonly string[], rate: Rate = usdRate): Row[] {
+  const ids = new Set(scope)
+  const isEmpty = emptyMatcher(config.emptyPattern)
+  return sessions
+    .filter((s) => s.workspaceId && ids.has(s.workspaceId) && !config.hiddenAgents.includes(s.agent))
+    .map((s) => priced(s, config, isEmpty, rate))
 }
 
 export function summarize(
@@ -71,13 +106,11 @@ export function summarize(
   config: Config,
   scope: readonly string[],
   kind: PeriodKind,
-  key: string
+  key: string,
+  rate: Rate = usdRate
 ) {
   const ids = new Set(scope)
-  const isEmpty = emptyMatcher(config.emptyPattern)
-  const rows = sessions
-    .filter((s) => s.workspaceId && ids.has(s.workspaceId) && !config.hiddenAgents.includes(s.agent) && periodKey(s.at, kind) === key)
-    .map((s) => priced(s, config, isEmpty))
+  const rows = rowsFor(sessions, config, scope, rate).filter((s) => periodKey(s.at, kind) === key)
   const ds = decisions.filter((d) => ids.has(d.workspaceId) && periodKey(d.at, kind) === key)
   const sum = (rs: Row[], f: (r: Row) => number) => rs.reduce((t, r) => t + f(r), 0)
   const empty = rows.filter((r) => r.empty)
@@ -129,6 +162,14 @@ export function summarize(
 }
 
 export const usd = (n: number) => `US$ ${n.toFixed(2)}`
+/** An amount in a currency, formatted for the user's locale. */
+export function money(n: number, currency: string, locale: string): string {
+  try {
+    return new Intl.NumberFormat(locale, { style: 'currency', currency }).format(n)
+  } catch {
+    return `${currency} ${n.toFixed(2)}`
+  }
+}
 export function duration(ms: number): string {
   const s = Math.round(ms / 1000)
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`

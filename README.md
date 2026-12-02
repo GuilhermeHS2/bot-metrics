@@ -6,6 +6,10 @@ An [Orca](https://github.com/stablyai/orca) sidebar panel that shows what your b
 - Runs that found nothing to do, and what they cost.
 - For Claude Code, cache reads and writes with what each one cost, and the cache hit rate: a low rate means every run pays to rebuild its context.
 - Decisions your bots log (approved, rejected, bug, ...) with the reasons for rejections, and the cost per decision.
+- **Where the money goes**: each Claude Code run's exact cost split over what its context held (start-up context, shell output per command, files read, subagents, ...).
+- **Optimize**: savings ideas ranked by money, with steps, and **Did it work?** to compare cost per run before and after each change you note.
+- **Replay** one Claude Code run call by call.
+- Amounts in **any currency**, each run at its own day's exchange rate.
 - English, or Portuguese when Orca runs in Portuguese.
 
 ## Works best with Claude Code
@@ -16,6 +20,8 @@ An [Orca](https://github.com/stablyai/orca) sidebar panel that shows what your b
 | Time | Active time the agent worked | From session start to its last update |
 | Runs with nothing to do | Detected from the final reply | Not available |
 | Tokens | Split into fresh input, output, cache read and cache write, each with its USD share, and the cache hit rate | Total only |
+| Where the money goes, savings ideas, replay | Yes | Not available |
+| History | Every transcript in the workspace's Claude folder, even runs Orca no longer lists | What Orca lists (archived by the plugin) |
 
 How the Claude split is priced: Claude Code records one exact cost per model. The plugin splits it by each kind's price relative to fresh input (output 5x, cache write 1.25x for the 5-minute cache or 2x for the 1-hour cache, cache read 2.5% to 10% depending on the model), so the parts always add up to the exact cost. Web search requests ($10 per 1,000) are left out of the split.
 
@@ -32,15 +38,30 @@ Or find **Bot Spend Tracker** in Settings → Plugins (community marketplace). I
 - running its own worker on your machine (it reads Claude Code transcripts and decision logs; it never writes outside its own storage),
 - reading your agent session history,
 - reading your workspaces (names and paths),
-- its own storage (your settings and the session archive).
+- its own storage (your settings, the session archive and exchange rates).
+
+Network: none with USD. With another currency, the worker asks `api.frankfurter.dev` for daily rates, sending only the currency code and a date range.
+
+## Where the money goes
+
+Every model call re-reads its whole context. For each Claude Code run, the plugin follows what entered the context between calls (a command's output, a file read, a prompt, a tool list, the model's own earlier output) and prices each call: what the call added pays the cache write, what it carried over pays the cache read, and output pays the output rate. The parts are then scaled to the run's exact cost, so they always add up to it. Subagents (`<run>/subagents/*.jsonl`) are priced the same way and shown as one line per subagent type. **Paid again** is what blocks cost after the call that brought them in.
+
+## Optimize and Did it work?
+
+Ideas such as *keep the cache warm between runs* (the first call of a run rewrites the whole start-up context when the previous run was longer ago than the cache lives), *check for work before starting the model*, *print less of each file* or *ask GitHub for less*, each with what that part costs now and a rough saving. Note each change you make; **Did it work?** compares the average cost per run in the 3 days before and after it.
+
+## Replay
+
+Pick a Claude Code run: one row per model call with its context size, cost and the largest blocks it added; compactions are marked.
 
 ## Settings tab
 
 - **What to track**: defaults to your Orca bots (`~/.orca/bots/*`); with no bots, every workspace. Check any workspace you want.
 - **Agents and prices**: uncheck an agent to leave it out; set USD per 1M tokens for agents without an exact cost.
+- **Currency**: USD by default. Any other currency uses the European Central Bank's daily reference rate for each run's day (weekends and holidays use the last business day), cached locally; or type a fixed rate.
 - **Runs with nothing to do**: a regex matched against the start of a Claude Code session's final reply. The default catches `nothing`, `no ` and `none`, plus the Portuguese `nada` and `nenhum`. Change it to fit how your bot answers when there is no work.
 
-Orca lists at most 200 sessions per workspace, so the plugin keeps every session it has seen in its own storage. Open the panel at least every couple of weeks so busy bots do not lose history.
+Orca lists at most 200 sessions per workspace, so the plugin keeps every session it has seen in its own storage, and for Claude Code it also reads every transcript in the workspace's Claude folder. For other agents, open the panel at least every couple of weeks so busy bots do not lose history.
 
 ## Make your bot log its decisions
 
@@ -83,6 +104,10 @@ orca plugin test . --json
 ```
 
 The store images in `store/` come from demo data (`demo/` and `src/panel.check.ts`), never from real bots. To rebuild them, hide Orca's window, shoot each scenario (`allBots`, `reviewBot`, `month`) with `orca plugin shot . --scenario <name> --theme <dark|light> --width 560 --height 1000 --out .orca/store/<name>-<theme>.png`, then run `python3 store/build.py` (needs Pillow).
+
+## Credits
+
+The context attribution, the transcript reading and the savings idea rules are adapted from [ngoclinh93qt/orca-bot-metrics](https://github.com/ngoclinh93qt/orca-bot-metrics) (MIT), which goes deeper on tokens; this plugin prices them in money and adds decisions, weekly and monthly reports and currencies.
 
 ## License
 

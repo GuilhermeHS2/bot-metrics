@@ -1,6 +1,6 @@
-// Bot metrics: cost, time and results of the Orca bots and agents you pick, per week or month.
+// Bot Spend Tracker: cost, time and results of the Orca bots and agents you pick, per week or
+// month; where the money went, what to change, and amounts in the currency you choose.
 import {
-  atom,
   Button,
   Callout,
   Checkbox,
@@ -24,43 +24,83 @@ import {
   type PanelContext
 } from 'orca'
 import {
-  DEFAULT_CONFIG,
   DEFAULT_EMPTY_PATTERN,
   duration,
+  money,
+  periodKey,
   periods,
   summarize,
   trackedIds,
-  usd,
+  withDefaults,
   type Config,
-  type PeriodKind
+  type PeriodKind,
+  type Rate
 } from './aggregate'
+import { CURRENCIES, rateAt } from './currency'
 import { strings, type Strings } from './i18n'
+import { breakdowns, config, data, failure, kind, loading, period, rates, scope } from './state'
+import { Money } from './tabs/money'
+import { Optimize } from './tabs/optimize'
+import { Replay } from './tabs/replay'
 import type { MetricsData } from './types'
+import type { View } from './view'
 import './protocol'
-
-const data = atom<MetricsData | null>(null)
-const failure = atom<string | null>(null)
-const loading = atom(false)
-const config = atom<Config>('config', DEFAULT_CONFIG, { persist: 'plugin' })
-const scope = atom('scope', 'all', { persist: 'plugin' })
-const kind = atom<PeriodKind>('kind', 'week', { persist: 'plugin' })
-/** null: the newest period. */
-const period = atom<string | null>(null)
 
 async function load(): Promise<void> {
   set(loading, true)
   try {
     set(data, await plugin.request('metrics.load', undefined, { timeoutMs: 120000 }))
+    set(breakdowns, null)
     set(failure, null)
   } catch (e) {
     set(failure, (e as Error).message)
   } finally {
     set(loading, false)
   }
+  await loadRates()
+}
+
+/** Daily rates for the chosen currency, from the oldest run to now; nothing to do for USD. */
+async function loadRates(): Promise<void> {
+  const c = withDefaults(read(config))
+  const d = read(data)
+  if (c.currency === 'USD' || c.manualRate > 0 || !d?.sessions.length) return
+  const from = Math.min(...d.sessions.map((s) => s.at))
+  try {
+    const r = await plugin.request('metrics.rates', { currency: c.currency, from, to: Date.now() }, { timeoutMs: 30000 })
+    set(rates, { currency: c.currency, rates: r.rates, stale: r.stale })
+  } catch {
+    set(rates, { currency: c.currency, rates: {}, stale: true })
+  }
+}
+
+let asked: string | null = null
+/** Asks the worker for one selection's split; the answer is kept only if that selection is still the one shown. */
+async function loadBreakdowns(key: string, ids: string[], from: number, to: number): Promise<void> {
+  asked = key
+  try {
+    const days = await plugin.request('metrics.breakdown', { ids, from, to }, { timeoutMs: 60000 })
+    if (asked === key) set(breakdowns, { key, days })
+  } catch {
+    if (asked === key) set(breakdowns, { key, days: [] })
+  }
 }
 
 export function setup(_ctx: PanelContext): void {
   void load()
+}
+
+/** How USD becomes the shown currency, and a warning when it cannot. */
+function conversion(c: Config, t: Strings): { rate: Rate; currency: string; warning: string | null } {
+  const usd = { rate: () => 1, currency: 'USD', warning: null }
+  if (c.currency === 'USD') return usd
+  if (c.manualRate > 0) return { rate: () => c.manualRate, currency: c.currency, warning: null }
+  const r = read(rates)
+  if (!r || r.currency !== c.currency) return usd
+  const days = Object.keys(r.rates).sort()
+  if (!days.length) return { ...usd, warning: t.ratesMissing(c.currency) }
+  const oldest = r.rates[days[0]]
+  return { rate: (at) => rateAt(r.rates, at) ?? oldest, currency: c.currency, warning: r.stale ? t.ratesStale : null }
 }
 
 const validRegex = (p: string) => {
@@ -72,66 +112,29 @@ const validRegex = (p: string) => {
   }
 }
 
-function Overview({ d, t }: { d: MetricsData; t: Strings }) {
-  const c = read(config)
-  const tracked = trackedIds(c, d.workspaces)
-  const name = (id: string | null) => d.workspaces.find((w) => w.id === id)?.name ?? id ?? '-'
-  const sc = read(scope)
-  const ids = sc !== 'all' && tracked.includes(sc) ? [sc] : tracked
-  const k = read(kind)
-  const inScope = [...d.sessions, ...d.decisions].filter((x) => x.workspaceId && ids.includes(x.workspaceId))
-  const list = periods(inScope, k)
-  if (!list.length) return <EmptyState icon="bot" title={t.noSessions} description={t.noSessionsHint} />
-  const p = read(period) ?? list[0]
-  const s = summarize(d.sessions, d.decisions, c, ids, k, p)
-  const withCost = (tokens: number, cost: number | undefined) =>
-    tokens.toLocaleString(env.locale) + (cost === undefined ? '' : ` · ${usd(cost)}`)
+function Overview({ v }: { v: View }) {
+  const { t, fmt } = v
+  const s = summarize(v.d.sessions, v.d.decisions, v.c, v.ids, v.kind, v.period, v.rate)
+  const withCost = (tokens: number, cost: number | undefined) => tokens.toLocaleString(env.locale) + (cost === undefined ? '' : ` · ${fmt(cost)}`)
   const pct = s.emptyRuns !== null && s.rows.length ? Math.round((s.emptyRuns / s.rows.length) * 100) : 0
 
   return (
     <Stack gap="md">
-      <Row gap="sm" wrap>
-        <Select
-          label={t.scope}
-          value={ids.length === 1 && sc !== 'all' ? sc : 'all'}
-          options={[{ value: 'all', label: t.allTracked }, ...tracked.map((id) => ({ value: id, label: name(id) }))]}
-          onChange={(v) => set(scope, v)}
-        />
-        <Select
-          label={t.period}
-          value={k}
-          options={[
-            { value: 'week', label: t.week },
-            { value: 'month', label: t.month }
-          ]}
-          onChange={(v) => {
-            set(kind, v as PeriodKind)
-            set(period, null)
-          }}
-        />
-        <Select
-          label={t.which}
-          value={p}
-          options={list.map((x) => ({ value: x, label: t.periodLabel(x, k) }))}
-          onChange={(v) => set(period, v)}
-        />
-      </Row>
-
       <KeyValue
         label={t.summary}
         items={[
-          { label: s.estimated ? t.totalCostEstimated : t.totalCost, value: usd(s.costUSD) },
+          { label: s.estimated ? t.totalCostEstimated : t.totalCost, value: fmt(s.costUSD) },
           { label: t.sessions, value: s.rows.length },
-          { label: t.avgCost, value: usd(s.avgCostUSD) },
+          { label: t.avgCost, value: fmt(s.avgCostUSD) },
           {
             label: t.emptyRuns,
-            value: s.emptyRuns === null ? t.claudeOnly : `${s.emptyRuns} (${pct}%) · ${usd(s.emptyCostUSD)}`,
+            value: s.emptyRuns === null ? t.claudeOnly : `${s.emptyRuns} (${pct}%) · ${fmt(s.emptyCostUSD)}`,
             tone: s.emptyCostUSD > s.costUSD / 3 ? 'warning' : undefined
           },
           { label: t.time, value: duration(s.durationMs) },
           { label: t.tokens, value: s.tokens.toLocaleString(env.locale) },
           { label: t.decisions, value: s.decisions.length },
-          { label: t.costPerDecision, value: s.costPerDecisionUSD === null ? t.noDecisions : usd(s.costPerDecisionUSD) }
+          { label: t.costPerDecision, value: s.costPerDecisionUSD === null ? t.noDecisions : fmt(s.costPerDecisionUSD) }
         ]}
       />
       {s.claude && <Heading level={3}>{t.claudeTokens(s.claude.sessions)}</Heading>}
@@ -209,8 +212,8 @@ function Overview({ d, t }: { d: MetricsData; t: Strings }) {
           cells: {
             at: new Date(r.at).toLocaleString(env.locale, { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }),
             title: (r.empty ? `(${t.empty}) ` : '') + r.title,
-            where: name(r.workspaceId),
-            cost: r.cost === null ? '-' : (r.estimated ? '~' : '') + usd(r.cost),
+            where: v.name(r.workspaceId),
+            cost: r.cost === null ? '-' : (r.estimated ? '~' : '') + fmt(r.cost),
             time: duration(r.durationMs),
             agent: r.agent
           }
@@ -224,14 +227,13 @@ function Overview({ d, t }: { d: MetricsData; t: Strings }) {
   )
 }
 
-function Settings({ d, t }: { d: MetricsData; t: Strings }) {
-  const c = read(config)
+function Settings({ d, t, c }: { d: MetricsData; t: Strings; c: Config }) {
   const tracked = trackedIds(c, d.workspaces)
   const counts = new Map<string, number>()
   for (const s of d.sessions) if (s.workspaceId) counts.set(s.workspaceId, (counts.get(s.workspaceId) ?? 0) + 1)
   const agents = [...new Set(d.sessions.map((s) => s.agent))].sort()
-  const toggle = (id: string, on: boolean) =>
-    update(config, (x) => ({ ...x, tracked: on ? [...new Set([...tracked, id])] : tracked.filter((y) => y !== id) }))
+  const change = (f: (x: Config) => Partial<Config>) => update(config, (x) => ({ ...withDefaults(x), ...f(withDefaults(x)) }))
+  const toggle = (id: string, on: boolean) => change(() => ({ tracked: on ? [...new Set([...tracked, id])] : tracked.filter((y) => y !== id) }))
 
   return (
     <Stack gap="md">
@@ -241,14 +243,35 @@ function Settings({ d, t }: { d: MetricsData; t: Strings }) {
       </Text>
       <Stack gap="xs">
         {d.workspaces.map((w) => (
-          <Checkbox
-            label={`${w.name} (${counts.get(w.id) ?? 0})`}
-            description={w.path}
-            checked={tracked.includes(w.id)}
-            onChange={(on) => toggle(w.id, on)}
-          />
+          <Checkbox label={`${w.name} (${counts.get(w.id) ?? 0})`} description={w.path} checked={tracked.includes(w.id)} onChange={(on) => toggle(w.id, on)} />
         ))}
       </Stack>
+      <Heading level={3}>{t.currency}</Heading>
+      <Row gap="sm" align="end" wrap>
+        <Select
+          label={t.currency}
+          value={c.currency}
+          options={CURRENCIES.map((x) => ({ value: x, label: x }))}
+          onChange={(x) => {
+            change(() => ({ currency: x, manualRate: 0 }))
+            void loadRates()
+          }}
+        />
+        {c.currency !== 'USD' && (
+          <Input
+            label={t.manualRate(c.currency)}
+            value={c.manualRate ? String(c.manualRate) : ''}
+            onChange={(x) => {
+              const n = Number(x.replace(',', '.'))
+              change(() => ({ manualRate: Number.isFinite(n) && n > 0 ? n : 0 }))
+              if (!(n > 0)) void loadRates()
+            }}
+          />
+        )}
+      </Row>
+      <Text muted size="xs">
+        {t.currencyHint}
+      </Text>
       <Heading level={3}>{t.agentsAndPrices}</Heading>
       <Text muted size="xs">
         {t.pricesHint}
@@ -258,9 +281,7 @@ function Settings({ d, t }: { d: MetricsData; t: Strings }) {
           <Checkbox
             label={a}
             checked={!c.hiddenAgents.includes(a)}
-            onChange={(on) =>
-              update(config, (x) => ({ ...x, hiddenAgents: on ? x.hiddenAgents.filter((y) => y !== a) : [...x.hiddenAgents, a] }))
-            }
+            onChange={(on) => change((x) => ({ hiddenAgents: on ? x.hiddenAgents.filter((y) => y !== a) : [...x.hiddenAgents, a] }))}
           />
           <Input
             label={t.pricePerMillion(a)}
@@ -268,26 +289,21 @@ function Settings({ d, t }: { d: MetricsData; t: Strings }) {
             value={c.prices[a] ? String(c.prices[a]) : ''}
             onChange={(v) => {
               const n = Number(v.replace(',', '.'))
-              update(config, (x) => ({ ...x, prices: { ...x.prices, [a]: Number.isFinite(n) && n > 0 ? n : 0 } }))
+              change((x) => ({ prices: { ...x.prices, [a]: Number.isFinite(n) && n > 0 ? n : 0 } }))
             }}
           />
         </Row>
       ))}
       <Heading level={3}>{t.emptyRuns}</Heading>
-      <Input
-        label={t.emptyPattern}
-        value={c.emptyPattern}
-        invalid={!validRegex(c.emptyPattern)}
-        onChange={(v) => update(config, (x) => ({ ...x, emptyPattern: v }))}
-      />
+      <Input label={t.emptyPattern} value={c.emptyPattern} invalid={!validRegex(c.emptyPattern)} onChange={(v) => change(() => ({ emptyPattern: v }))} />
       <Text muted size="xs">
         {t.emptyPatternHint}
       </Text>
       <Row gap="sm" wrap>
-        <Button size="sm" variant="ghost" onPress={() => update(config, (x) => ({ ...x, emptyPattern: DEFAULT_EMPTY_PATTERN }))}>
+        <Button size="sm" variant="ghost" onPress={() => change(() => ({ emptyPattern: DEFAULT_EMPTY_PATTERN }))}>
           {t.resetPattern}
         </Button>
-        <Button size="sm" variant="ghost" onPress={() => update(config, (x) => ({ ...x, tracked: null }))}>
+        <Button size="sm" variant="ghost" onPress={() => change(() => ({ tracked: null }))}>
           {t.resetTracked}
         </Button>
       </Row>
@@ -308,6 +324,34 @@ export default function Panel() {
       <Spinner label={t.loading} />
     )
   }
+  const c = withDefaults(read(config))
+  const tracked = trackedIds(c, d.workspaces)
+  const name = (id: string | null) => d.workspaces.find((w) => w.id === id)?.name ?? id ?? '-'
+  const sc = read(scope)
+  const ids = sc !== 'all' && tracked.includes(sc) ? [sc] : tracked
+  const k = read(kind)
+  const inScope = [...d.sessions, ...d.decisions].filter((x) => x.workspaceId && ids.includes(x.workspaceId))
+  const list = periods(inScope, k)
+  const p = read(period) ?? list[0]
+  const conv = conversion(c, t)
+  const fmt = (n: number) => money(n, conv.currency, env.locale)
+  // The split only covers the period's runs, so ask for the days they span.
+  const ats = d.sessions.filter((s) => s.workspaceId && ids.includes(s.workspaceId) && periodKey(s.at, k) === p).map((s) => s.at)
+  const key = JSON.stringify([ids, k, p, d.sessions.length])
+  const got = read(breakdowns)
+  if (p && ats.length && got?.key !== key && asked !== key) {
+    const from = new Date(Math.min(...ats)).setHours(0, 0, 0, 0)
+    // set() inside render is batched away; ask on the next tick.
+    setTimeout(() => loadBreakdowns(key, ids, from, Math.max(...ats) + 1), 0)
+  }
+  const v: View | null = p
+    ? {
+        d, t, c, ids, scope: ids.length === 1 && sc !== 'all' ? sc : 'all', kind: k, period: p, rate: conv.rate, fmt, name,
+        rows: summarize(d.sessions, d.decisions, c, ids, k, p, conv.rate).rows,
+        breakdowns: got?.key === key ? got.days : []
+      }
+    : null
+
   return (
     <Stack gap="md">
       <Row justify="between">
@@ -321,12 +365,45 @@ export default function Panel() {
           {d.errors.slice(0, 5).join('\n')}
         </Callout>
       )}
+      {conv.warning && <Callout tone="warning">{conv.warning}</Callout>}
+      {v && (
+        <Row gap="sm" wrap>
+          <Select
+            label={t.scope}
+            value={v.scope}
+            options={[{ value: 'all', label: t.allTracked }, ...tracked.map((id) => ({ value: id, label: name(id) }))]}
+            onChange={(x) => set(scope, x)}
+          />
+          <Select
+            label={t.period}
+            value={k}
+            options={[
+              { value: 'week', label: t.week },
+              { value: 'month', label: t.month }
+            ]}
+            onChange={(x) => {
+              set(kind, x as PeriodKind)
+              set(period, null)
+            }}
+          />
+          <Select label={t.which} value={p} options={list.map((x) => ({ value: x, label: t.periodLabel(x, k) }))} onChange={(x) => set(period, x)} />
+        </Row>
+      )}
       <Tabs label={t.title} defaultValue="overview">
         <Tab value="overview" label={t.overview} icon="bar-chart-3">
-          <Overview d={d} t={t} />
+          {v ? <Overview v={v} /> : <EmptyState icon="bot" title={t.noSessions} description={t.noSessionsHint} />}
+        </Tab>
+        <Tab value="money" label={t.money} icon="pie-chart">
+          {v ? <Money v={v} /> : <EmptyState icon="bot" title={t.noSessions} />}
+        </Tab>
+        <Tab value="optimize" label={t.optimize} icon="lightbulb">
+          {v ? <Optimize v={v} /> : <EmptyState icon="bot" title={t.noSessions} />}
+        </Tab>
+        <Tab value="replay" label={t.replay} icon="play">
+          {v ? <Replay v={v} /> : <EmptyState icon="bot" title={t.noSessions} />}
         </Tab>
         <Tab value="settings" label={t.settings} icon="settings">
-          <Settings d={d} t={t} />
+          <Settings d={d} t={t} c={c} />
         </Tab>
       </Tabs>
     </Stack>
