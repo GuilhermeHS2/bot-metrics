@@ -7,7 +7,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { DayBreakdown, Decision, MetricsData, Session } from './types'
 import { MAX_STEPS, type Step } from './attrib'
-import { localDay } from './aggregate'
+import { localDay, NO_WORKSPACE } from './aggregate'
 import { parseRun, type RunDetail } from './run'
 import { fetchRates, missingRange, type Rates } from './currency'
 import './protocol'
@@ -269,7 +269,8 @@ export async function loadMetrics(orca: OrcaWorkerApi): Promise<MetricsData> {
       }
     }
   }
-  const sessions = [...archive.values()].sort((a, b) => b.at - a.at)
+  // Older archives kept these as null; one id lets every per-workspace view include them.
+  const sessions = [...archive.values()].map((s) => (s.workspaceId ? s : { ...s, workspaceId: NO_WORKSPACE })).sort((a, b) => b.at - a.at)
   try {
     errors.push(...(await writeArchive(orca, sessions, days)))
   } catch (e) {
@@ -288,7 +289,7 @@ export async function loadMetrics(orca: OrcaWorkerApi): Promise<MetricsData> {
 
   // shortcut: every session goes to the panel in one answer (Orca caps answers at 1 MiB, about 600 bytes a session, so roughly 1,500 sessions); page by period if bots grow past that. Breakdowns go per period through metrics.breakdown.
   const slim = sessions.map(({ breakdown: _b, ideas: _i, ...rest }) => rest)
-  return { workspaces: workspaces.filter((w) => used.has(w.id)), sessions: slim, decisions, truncated, errors }
+  return { workspaces: [...workspaces, { id: NO_WORKSPACE, name: '', path: '' }].filter((w) => used.has(w.id)), sessions: slim, decisions, truncated, errors }
 }
 
 // The archive as of the last load, so a breakdown request does not re-read storage.

@@ -22,6 +22,9 @@ export type Config = {
 
 export type Note = { at: number; text: string; workspaceId: string | null }
 
+/** Workspace id of chats Orca lists outside any workspace. */
+export const NO_WORKSPACE = '-'
+
 export const DEFAULT_EMPTY_PATTERN = '^\\s*(nada|nenhum|nenhuma|nothing|no |none)'
 export const DEFAULT_CONFIG: Config = { tracked: null, hiddenAgents: [], prices: {}, emptyPattern: DEFAULT_EMPTY_PATTERN, currency: 'USD', manualRate: 0, notes: [] }
 /** Settings saved by an older version lack newer fields. */

@@ -2,7 +2,7 @@
 
 An [Orca](https://github.com/stablyai/orca) sidebar panel that shows what your bots and agents cost, how long they take and what they decide, per week or month.
 
-- Cost, time and tokens for every session, per bot or workspace you choose.
+- Cost, time and tokens for every session, per bot or workspace you choose, or **Everything**: every workspace plus chats opened outside one, with the most expensive chats of the period.
 - Runs that found nothing to do, and what they cost.
 - For Claude Code, cache reads and writes with what each one cost, and the cache hit rate: a low rate means every run pays to rebuild its context.
 - Decisions your bots log (approved, rejected, bug, ...) with the reasons for rejections, and the cost per decision.

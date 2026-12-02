@@ -267,3 +267,20 @@ test('prices a run with no cost line as an estimate, marked so', async () => {
   assert.equal(replay.estimated, true)
   await worker.deactivate()
 })
+
+test('books chats outside any workspace under one pseudo workspace', async () => {
+  const host = mockHost({
+    results: {
+      'workspace.list': () => ({ workspaces: [], truncated: false }),
+      'agent.listSessions': () => ({
+        sessions: [{ sessionId: 'loose', agent: 'codex', title: 'Ad hoc chat', workspaceId: null, hostId: 'local', branch: null, createdAt: 10, updatedAt: 70, messageCount: 2, totalTokens: 9, running: false }],
+        truncated: false
+      })
+    }
+  })
+  const worker = await mountWorker(main, { host })
+  const r: any = await worker.request('metrics.load')
+  assert.equal(r.sessions[0].workspaceId, '-')
+  assert.deepEqual(r.workspaces.map((w: any) => w.id), ['-'])
+  await worker.deactivate()
+})

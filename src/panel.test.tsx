@@ -63,3 +63,19 @@ test('falls back to USD with a warning when rates cannot be had', async () => {
   assert.ok(drawn(view).includes('$3.00'), 'USD amount')
   await view.unmount()
 })
+
+test('Everything adds every workspace and chats outside one, ranked by cost', async () => {
+  const everything = () => {
+    const d = load()
+    d.workspaces.push({ id: '-', name: '', path: '' })
+    d.sessions.push({ id: '3', agent: 'claude', title: 'Refactor the parser', workspaceId: '-', at, durationMs: 5000, tokens: 9, costUSD: 7, lastReply: 'Done' })
+    return d
+  }
+  const host = mockHost({ requests: { 'metrics.load': everything, 'metrics.breakdown': () => [] } })
+  const view = await mount(panel, { host })
+  assert.ok(!drawn(view).includes('Refactor the parser'), 'bots only by default')
+  await view.select({ type: 'Select', label: 'Bot / workspace' }, 'everything')
+  for (const want of ['10.00', 'Most expensive chats', 'Refactor the parser', 'Outside a workspace']) assert.ok(drawn(view).includes(want), want)
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})

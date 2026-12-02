@@ -17,7 +17,7 @@ export function Optimize({ v }: { v: View }) {
     if (!text.trim()) return
     update(config, (x) => {
       const cur = withDefaults(x)
-      return { ...cur, notes: [...cur.notes, { at: Date.now(), text: text.trim().slice(0, 200), workspaceId: v.scope === 'all' ? null : v.scope }] }
+      return { ...cur, notes: [...cur.notes, { at: Date.now(), text: text.trim().slice(0, 200), workspaceId: v.scope === 'all' || v.scope === 'everything' ? null : v.scope }] }
     })
     set(draft, '')
   }

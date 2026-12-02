@@ -25,6 +25,7 @@ import {
 } from 'orca'
 import {
   DEFAULT_EMPTY_PATTERN,
+  NO_WORKSPACE,
   duration,
   money,
   periodKey,
@@ -112,6 +113,8 @@ const validRegex = (p: string) => {
   }
 }
 
+const TOP_CHATS = 10
+
 function Overview({ v }: { v: View }) {
   const { t, fmt } = v
   const s = summarize(v.d.sessions, v.d.decisions, v.c, v.ids, v.kind, v.period, v.rate)
@@ -196,6 +199,26 @@ function Overview({ v }: { v: View }) {
         />
       )}
 
+      {v.ids.length > 1 && <Heading level={3}>{t.topChats}</Heading>}
+      {v.ids.length > 1 && (
+        <Table
+          label={t.topChats}
+          columns={[
+            { key: 'title', label: t.session },
+            { key: 'where', label: t.workspace, hideBelow: 'sm' },
+            { key: 'cost', label: t.cost, align: 'end', width: 'sm' },
+            { key: 'time', label: t.time, align: 'end', width: 'xs', hideBelow: 'sm' }
+          ]}
+          rows={s.rows
+            .filter((r) => r.cost !== null)
+            .sort((a, b) => b.cost! - a.cost!)
+            .slice(0, TOP_CHATS)
+            .map((r) => ({
+              key: r.id,
+              cells: { title: r.title || '-', where: v.name(r.workspaceId), cost: (r.estimated ? '~' : '') + fmt(r.cost!), time: duration(r.durationMs) }
+            }))}
+        />
+      )}
       <Table
         label={t.sessions}
         maxHeight="lg"
@@ -326,9 +349,12 @@ export default function Panel() {
   }
   const c = withDefaults(read(config))
   const tracked = trackedIds(c, d.workspaces)
-  const name = (id: string | null) => d.workspaces.find((w) => w.id === id)?.name ?? id ?? '-'
+  const name = (id: string | null) => (id === NO_WORKSPACE ? t.noWorkspace : (d.workspaces.find((w) => w.id === id)?.name ?? id ?? '-'))
   const sc = read(scope)
-  const ids = sc !== 'all' && tracked.includes(sc) ? [sc] : tracked
+  const all = d.workspaces.map((w) => w.id)
+  // 'all': the tracked bots; 'everything': every workspace plus chats outside one; else one workspace.
+  const ids = sc === 'everything' ? all : all.includes(sc) ? [sc] : tracked
+  const shownScope = sc === 'everything' || all.includes(sc) ? sc : 'all'
   const k = read(kind)
   const inScope = [...d.sessions, ...d.decisions].filter((x) => x.workspaceId && ids.includes(x.workspaceId))
   const list = periods(inScope, k)
@@ -346,7 +372,7 @@ export default function Panel() {
   }
   const v: View | null = p
     ? {
-        d, t, c, ids, scope: ids.length === 1 && sc !== 'all' ? sc : 'all', kind: k, period: p, rate: conv.rate, fmt, name,
+        d, t, c, ids, scope: shownScope, kind: k, period: p, rate: conv.rate, fmt, name,
         rows: summarize(d.sessions, d.decisions, c, ids, k, p, conv.rate).rows,
         breakdowns: got?.key === key ? got.days : []
       }
@@ -371,7 +397,11 @@ export default function Panel() {
           <Select
             label={t.scope}
             value={v.scope}
-            options={[{ value: 'all', label: t.allTracked }, ...tracked.map((id) => ({ value: id, label: name(id) }))]}
+            options={[
+              { value: 'all', label: t.allTracked },
+              { value: 'everything', label: t.everything },
+              ...[...tracked, ...all.filter((id) => !tracked.includes(id))].map((id) => ({ value: id, label: name(id) }))
+            ]}
             onChange={(x) => set(scope, x)}
           />
           <Select
