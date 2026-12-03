@@ -4,7 +4,7 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import type { DayBreakdown, Decision, MetricsData, Session } from './types'
 import { CATS, MAX_STEPS, type Step } from './attrib'
 import { DEFAULT_EMPTY_PATTERN, localDay, NO_WORKSPACE, periodKey, periods, rowsFor, summarize, trackedIds, withDefaults, type Config, type PeriodKind, type Rate } from './aggregate'
@@ -13,6 +13,8 @@ import { strings } from './i18n'
 import { cleanPrompt, parseRun, promptCosts, type RunDetail, type SubagentText } from './run'
 import { CURRENCIES, fetchRates, missingRange, rateAt, type Rates } from './currency'
 import { byWorkspace, dailyCost, periodTrend, previousCost, rankBy, type Point, type Ranked } from './trends'
+import { parseLoadout, summarizeLoads, useCostOf, type Detail, type Inventory, type Loadout, type SessionLoad, type Used } from './loadout'
+import { scanInventory } from './inventory'
 import './protocol'
 
 // Read on each load so tests (and users) can point it elsewhere.
@@ -135,10 +137,22 @@ async function subagentsOf(path: string): Promise<(SubagentText & { mtimeMs: num
   return out
 }
 
-async function readRun(path: string): Promise<RunDetail | null> {
+async function readRun(path: string): Promise<{ run: RunDetail | null; load: { load: Loadout; used: Used; detail: Detail } | null }> {
   const subs = await subagentsOf(path)
-  return parseRun(await readFile(path, 'utf8'), subs)
+  const main = await readFile(path, 'utf8')
+  return { run: parseRun(main, subs), load: parseLoadout(main, subs.map((s) => s.text)) }
 }
+
+// Sessions list the same skills over and over: keep one copy of each distinct list in memory.
+const lists = new Map<string, Loadout>()
+const intern = (l: Loadout) => {
+  const k = l.items.map((i) => i.kind + i.id + ':' + i.chars).join('|')
+  let v = lists.get(k)
+  if (!v) lists.set(k, (v = l))
+  return v
+}
+/** sessionId -> what it loaded and used, for the runs read since the worker started. */
+const loads = new Map<string, { load: Loadout; used: Used; detail: Detail }>()
 
 // Transcripts only grow; re-parse a run only when its file or a subagent's changes. Replay steps
 // are dropped here: they are rebuilt on demand.
@@ -150,9 +164,12 @@ async function runOf(path: string): Promise<RunDetail | null> {
   for (const f of await readdir(dir).catch(() => [] as string[])) key = Math.max(key, (await stat(join(dir, f))).mtimeMs)
   let hit = cache.get(path)
   if (!hit || hit.key !== key) {
-    const run = await readRun(path)
+    const { run, load } = await readRun(path)
     hit = { key, run: run && { ...run, steps: [] } }
     cache.set(path, hit)
+    const id = basename(path, '.jsonl')
+    if (load) loads.set(id, { ...load, load: intern(load.load) })
+    else loads.delete(id)
   }
   return hit.run
 }
@@ -451,6 +468,75 @@ export async function loadDiagnostics(orca: OrcaWorkerApi, q: DiagnosticsQuery) 
 }
 export type Diagnostics = Awaited<ReturnType<typeof loadDiagnostics>>
 
+export type ContextQuery = { scope: string; kind: PeriodKind; period: string | null; fresh?: boolean }
+
+/** What Claude Code sessions loaded at start and what they used, for a scope and period, in the saved
+ *  currency, next to what is installed. Only sessions whose transcript has the listing records count. */
+/** The Claude runs of a scope and period, priced in the saved currency, as the Context tab picks them. */
+async function contextRuns(orca: OrcaWorkerApi, q: ContextQuery) {
+  if (q.fresh || !lastSessions || !lastWorkspaces) await loadMetrics(orca)
+  const sessions = lastSessions!
+  const ws = lastWorkspaces!
+  const settings = withDefaults((await orca.storage.get('settings').catch(() => null)) as any)
+  const tracked = trackedIds(settings, ws)
+  const all = ws.map((w) => w.id)
+  const scope = q.scope === 'everything' || all.includes(q.scope) ? q.scope : 'all'
+  const ids = scope === 'everything' ? all : scope === 'all' ? tracked : [scope]
+  const { currency, rate, noRates } = await shownCurrency(orca, settings, sessions)
+  const rows = rowsFor(sessions, settings, ids, rate).filter((r) => r.agent === 'claude')
+  const list = periods(rows, q.kind)
+  const period = q.period && list.includes(q.period) ? q.period : (list[0] ?? null)
+  const inPeriod = period ? rows.filter((r) => periodKey(r.at, q.kind) === period) : []
+  const name = (id: string | null) => (id === NO_WORKSPACE || !id ? '' : (ws.find((w) => w.id === id)?.name ?? id))
+  return { ws, tracked, all, scope, currency, rate, noRates, list, period, inPeriod, name }
+}
+
+export async function loadContext(orca: OrcaWorkerApi, q: ContextQuery) {
+  const { tracked, all, scope, currency, rate, noRates, list, period, inPeriod, name } = await contextRuns(orca, q)
+  const withData: SessionLoad[] = []
+  let spent = 0
+  for (const r of inPeriod) {
+    const l = loads.get(r.id)
+    if (!l) continue
+    spent += (r.costUSD ?? 0) * rate(r.at)
+    withData.push({ ...l, startupTokens: r.ideas?.startupTokens ?? 0, startupCost: (r.breakdown?.['Startup context|context']?.[1] ?? 0) * rate(r.at), useCost: useCostOf(r.breakdown, rate(r.at)) })
+  }
+  const dir = claudeDir()
+  const inv: Inventory | null = await scanInventory(dir, process.env.CLAUDE_CONFIG_DIR ? join(dir, '.claude.json') : join(homedir(), '.claude.json')).catch(() => null)
+  return {
+    currency, noRates, scope, periods: list, period,
+    scopes: [...tracked, ...all.filter((id) => !tracked.includes(id))].map((id) => ({ id, name: name(id) })),
+    claudeSessions: inPeriod.length,
+    /** Total spend of the sessions summed below: the start-up context is a share of it, never more. */
+    spent,
+    ...summarizeLoads(withData, inv)
+  }
+}
+export type Context = Awaited<ReturnType<typeof loadContext>>
+
+/** One entry of the Context tab (`key` = `kind:id`): the chats of the scope and period that called it,
+ *  dearest first, with what its calls cost there and what they did (MCP tools, agent tasks, skill arguments). */
+export async function loadContextItem(orca: OrcaWorkerApi, q: ContextQuery & { key: string }) {
+  const { inPeriod, rate, currency, name } = await contextRuns(orca, { ...q, fresh: false })
+  const chats: { id: string; title: string; workspace: string; at: number; auto: number; direct: number; cost: number; what: [string, number][] }[] = []
+  const what = new Map<string, number>()
+  let loadedIn = 0
+  for (const r of inPeriod) {
+    const l = loads.get(r.id)
+    if (!l) continue
+    const i = q.key.indexOf(':')
+    if (l.load.items.some((x) => x.kind === q.key.slice(0, i) && x.id === q.key.slice(i + 1))) loadedIn++
+    const u = l.used[q.key]
+    if (!u) continue
+    const d = l.detail[q.key] ?? {}
+    for (const [w, n] of Object.entries(d)) what.set(w, (what.get(w) ?? 0) + n)
+    chats.push({ id: r.id, title: r.title, workspace: name(r.workspaceId), at: r.at, auto: u[0], direct: u[1], cost: useCostOf(r.breakdown, rate(r.at))[q.key] ?? 0, what: Object.entries(d).sort((a, b) => b[1] - a[1]).slice(0, 5) })
+  }
+  chats.sort((a, b) => b.cost - a.cost || b.auto + b.direct - a.auto - a.direct)
+  return { currency, key: q.key, loadedIn, chats: chats.slice(0, 50), more: Math.max(0, chats.length - 50), what: [...what].sort((a, b) => b[1] - a[1]).slice(0, 12) }
+}
+export type ContextItem = Awaited<ReturnType<typeof loadContextItem>>
+
 // The ECB has no rate for weekends or for today before it publishes: after a fetch, wait this
 // long before asking again for the newest days.
 const REFETCH_MS = 6 * 3600_000
@@ -481,6 +567,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   orca.panels.handle('metrics.breakdown', ({ ids, from, to }) => loadBreakdowns(orca, ids, from, to))
   orca.panels.handle('metrics.charts', (q) => loadCharts(orca, q))
   orca.panels.handle('metrics.diagnostics', (q) => loadDiagnostics(orca, q))
+  orca.panels.handle('metrics.context', (q) => loadContext(orca, q))
+  orca.panels.handle('metrics.contextItem', (q) => loadContextItem(orca, q))
   orca.panels.handle('metrics.rates', ({ currency, from, to }) => loadRates(orca, currency, from, to))
   orca.panels.handle('metrics.prompts', async ({ sessionId }) => {
     const path = (await claudeTranscripts()).get(sessionId)
@@ -488,7 +576,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   })
   orca.panels.handle('metrics.replay', async ({ sessionId }) => {
     const path = (await claudeTranscripts()).get(sessionId)
-    const run = path ? await readRun(path) : null
+    const run = path ? (await readRun(path)).run : null
     if (!run) return null
     return {
       steps: run.steps.map((s: Step) => ({ ...s, usd: s.w * run.scale })),

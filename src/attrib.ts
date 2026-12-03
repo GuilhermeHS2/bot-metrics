@@ -69,6 +69,9 @@ export function toolKey(name: string, input: any): string {
   if (name === 'Bash') return commandWord(String(input?.command ?? ''))
   if (name === 'Read') return baseName(String(input?.file_path ?? '')) || 'Read'
   if (name.startsWith('mcp__')) return name.split('__')[1] || name
+  // Per skill and per agent type, so the Context tab can price what each one's calls brought in.
+  if (name === 'Skill') return String(input?.skill || 'Skill').replace(/^\//, '').slice(0, 60)
+  if (name === 'Agent' || name === 'Task') return String(input?.subagent_type || 'general-purpose').slice(0, 60)
   return name.slice(0, 40)
 }
 

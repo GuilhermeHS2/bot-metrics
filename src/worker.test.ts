@@ -180,6 +180,60 @@ test('finds Claude runs Orca no longer lists, and replays one', async () => {
   await worker.deactivate()
 })
 
+test('context: what a Claude run loaded, used and what is installed', async () => {
+  const listing = [
+    line({ type: 'attachment', attachment: { type: 'skill_listing', content: '- tdd: write tests\n- kit:api: api design' } }),
+    line({ type: 'attachment', attachment: { type: 'mcp_instructions_delta', addedNames: ['tracker'], addedBlocks: ['x'.repeat(40)] } })
+  ]
+  const lines = transcript(2).split('\n')
+  lines.splice(1, 0, ...listing, line({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'Skill', input: { skill: 'tdd' } }] } }))
+  const dir = claudeHome('/tmp/bst-ctx', { 'ctx-1.jsonl': lines.join('\n') })
+  const home = join(dir, '..', '..')
+  mkdirSync(join(home, 'skills', 'tdd'), { recursive: true })
+  writeFileSync(join(home, '.claude.json'), JSON.stringify({ mcpServers: { tracker: { env: { TOKEN: 'secret' } } } }))
+  const worker = await mountWorker(main, { host: oneWorkspace('/tmp/bst-ctx') })
+  const r: any = await worker.request('metrics.context', { scope: 'everything', kind: 'week', period: null })
+  assert.equal(r.claudeSessions, 1)
+  assert.equal(r.sessions, 1)
+  const row = (k: string) => r.rows.find((x: any) => x.kind + ':' + x.id === k)
+  assert.equal(row('skill:tdd').usedIn, 1)
+  assert.equal(row('skill:tdd').installed, true)
+  assert.equal(row('mcp:tracker').installed, true)
+  assert.equal(row('skill:kit:api').usedIn, 0)
+  assert.ok(!JSON.stringify(r).includes('secret'), 'MCP values are never read out')
+  const item: any = await worker.request('metrics.contextItem', { scope: 'everything', kind: 'week', period: null, key: 'skill:tdd' })
+  assert.equal(item.loadedIn, 1)
+  assert.deepEqual(item.chats.map((c: any) => [c.id, c.auto]), [['ctx-1', 1]])
+  await worker.deactivate()
+})
+
+// The plugin exists to tell the truth about spend: every figure must add up to what Claude Code billed.
+test('money: every figure adds up to the billed cost, no part bigger than its whole', async () => {
+  const listing = [
+    line({ type: 'attachment', attachment: { type: 'skill_listing', content: '- tdd: write tests\n- kit:api: api design' } }),
+    line({ type: 'attachment', attachment: { type: 'deferred_tools_delta', addedNames: ['mcp__tracker__list'] } })
+  ]
+  const lines = transcript(6).split('\n')
+  lines.splice(1, 0, ...listing, line({ type: 'assistant', message: { content: [{ type: 'tool_use', id: 't1', name: 'mcp__tracker__list', input: {} }] } }))
+  claudeHome('/tmp/bst-money', { 'money-1.jsonl': lines.join('\n') })
+  const worker = await mountWorker(main, { host: oneWorkspace('/tmp/bst-money') })
+  // Parts are stored rounded to 1e-6 USD (r6), so allow a hundredth of a cent, never more.
+  const near = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) < 1e-4, `${what}: ${a} != ${b}`)
+  const r: any = await worker.request('metrics.load')
+  near(r.sessions[0].costUSD, 0.3, 'session cost = last cost-state line')
+  const days: any[] = await worker.request('metrics.breakdown', { ids: ['w'], from: 0, to: Date.now() }) as any
+  near(days.flatMap((d) => Object.values(d.items) as number[][]).reduce((t, v) => t + v[1], 0), 0.3, 'breakdown parts sum to the cost')
+  const c: any = await worker.request('metrics.context', { scope: 'everything', kind: 'week', period: null })
+  near(c.spent, 0.3, 'context spend = billed cost')
+  const sum = (k: string) => c.rows.reduce((t: number, x: any) => t + x[k], 0)
+  for (const x of c.rows) assert.ok(x.cost >= 0 && x.useCost >= 0 && Number.isFinite(x.cost + x.useCost), x.id + ' has a sane cost')
+  assert.ok(c.startupCost > 0 && c.startupCost <= c.spent + 1e-4, 'start-up context is a share of the spend')
+  assert.ok(sum('cost') <= c.startupCost + 1e-4, 'items loaded are a share of the start-up context')
+  assert.ok(c.unusedCost <= c.startupCost + 1e-4, 'unused is a share of the start-up context')
+  assert.ok(c.startupCost + sum('useCost') <= c.spent + 1e-4, 'start-up and calls never count the same money twice')
+  await worker.deactivate()
+})
+
 test('caps a replay at 1,500 calls', async () => {
   claudeHome('/tmp/bst-long', { 'long.jsonl': transcript(1501) })
   const worker = await mountWorker(main, { host: oneWorkspace('/tmp/bst-long') })

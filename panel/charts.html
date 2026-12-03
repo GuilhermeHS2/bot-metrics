@@ -67,7 +67,9 @@
   @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-reduced-motion: reduce) { .spin svg { animation: none; } }
   @media (max-width: 480px) { .tb .lbl { display: none; } .top { gap: 16px; } }
-  @media (max-width: 400px) { .brand { display: none; } }
+  @media (max-width: 520px) { .brand { display: none; } }
+  @media (max-width: 400px) { .tabs { gap: 12px; } }
+  @media (max-width: 379px) { .tabs .ph { display: none; } .ctxbar .seg button { padding: 0 8px; } }
 
   /* Toolbar with the filters: same place on both tabs */
   .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 12px 16px 4px; }
@@ -99,10 +101,11 @@
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
   .tiles.three { grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); }
   @media (min-width: 480px) { .tiles.three { grid-template-columns: 1.35fr 1fr; } .tiles.three .hero { grid-row: span 2; } }
-  .tile { position: relative; background: var(--card); border: 1px solid var(--sep); border-radius: 12px; padding: 12px 14px; min-width: 0; }
+  .tile { position: relative; background: var(--card); border: 1px solid var(--sep); border-radius: 12px; padding: 12px 14px; min-width: 0; container-type: inline-size; }
   .tile .label { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 550; color: var(--label-2); }
   .tile .label .ph { width: 14px; height: 14px; }
-  .tile .val { font-size: 19px; line-height: 1.25; font-weight: 700; letter-spacing: -.02em; margin: 4px 0 2px; overflow: hidden; text-overflow: ellipsis; }
+  /* A narrow tile wraps and shrinks the figure a little; never cut it to "R$ 19…". */
+  .tile .val { font-size: clamp(15px, 17cqi, 19px); line-height: 1.25; font-weight: 700; letter-spacing: -.02em; margin: 4px 0 2px; white-space: normal; overflow-wrap: break-word; }
   .tile.hero { padding: 16px; }
   .tile.hero .val { font-size: 34px; letter-spacing: -.03em; margin: 8px 0 6px; }
   .tile.hero .spark { position: absolute; right: 14px; bottom: 14px; width: 42%; height: 40px; }
@@ -203,6 +206,20 @@
 
   /* Rows: name and detail on the left, value right-aligned, every row on the same three columns */
   .list { list-style: none; margin: 0; padding: 0; }
+  .stk { display: flex; gap: 2px; height: 14px; border-radius: 4px; overflow: hidden; margin: 2px 0 10px; }
+  .stk i { display: block; height: 100%; }
+  .lg { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 14px; font-size: 12px; color: var(--label-2); }
+  .lg span { display: flex; align-items: center; gap: 6px; }
+  .lg em { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+  .lg b { margin-left: auto; color: var(--label); font-weight: 600; }
+  .kchip { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--fill); color: var(--label-2); font-size: 10.5px; font-weight: 650; vertical-align: 1px; }
+  .never { color: var(--orange); }
+  .ctxbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+  .ctxbar .search { flex: 1 1 160px; width: auto; margin: 0; }
+  .ctxbar .dd { min-height: 28px; }
+  .whatl { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; }
+  .whatl span { display: inline-flex; gap: 6px; align-items: center; min-height: 24px; padding: 0 9px; border-radius: 7px; background: var(--fill); font-size: 12px; color: var(--label-2); overflow-wrap: anywhere; }
+  .whatl b { color: var(--label); font-weight: 600; }
   .list > li + li > .rowbtn, .list > li + li > .plain { border-top: 1px solid var(--sep); }
   .rowbtn, .plain { display: grid; grid-template-columns: minmax(0, 1fr) auto 12px; grid-template-rows: auto auto; align-items: center; column-gap: 10px; width: 100%; padding: 8px 12px; border: 0; background: none; text-align: left; }
   .rowbtn:hover, button.plain:hover { background: var(--fill); }
@@ -338,7 +355,25 @@ const L = pt ? {
   noPrice: 'sem preço', estimated: 'estimado', history: 'Histórico', periodsN: (n) => `${n} períodos`, last: (n, k) => `Últim${k === 'week' ? 'as' : 'os'} ${n} ${k === 'week' ? 'semanas' : 'meses'}.`, running: (k) => (k === 'week' ? 'A semana atual ainda está em andamento.' : 'O mês atual ainda está em andamento.'),
   empty: 'Nenhum gasto neste período.', loading: 'Lendo as sessões…', failed: 'Não deu para ler as sessões: ', noRates: (c) => `Sem cotação de ${c}: valores em USD.`,
   seeDiag: 'Por que gastou isso: decisões, runs vazias, onde foi o dinheiro e ideias para economizar ›',
-  tabs: { spend: 'Gastos', diag: 'Diagnóstico' }, sections: 'Seções', settings: 'Ajustes', close: 'Voltar (Esc)', showLess: 'Mostrar menos', saving: 'Salvando…', saved: 'Salvo', saveFailed: 'Não deu para salvar',
+  tabs: { spend: 'Gastos', diag: 'Diagnóstico', ctx: 'Contexto' },
+  ctx: {
+    none: 'Nenhuma sessão do Claude Code neste período.', noData: 'As sessões deste período não têm a lista do que carregaram (versões antigas do Claude Code).',
+    open: 'Abrir uma sessão', tokens: (t) => `${t} tokens`, openSub: (t) => `${t} vêm de skills, agentes, MCPs e hooks`,
+    cost: 'Contexto inicial', costSub: (n, pct, spent) => `${pct}% de ${spent} em ${n} sess${n === 1 ? 'ão' : 'ões'}, relido a cada mensagem`,
+    unused: 'Carregado e nunca usado', unusedSub: (m) => `tokens por sessão de itens que nenhuma sessão chamou · ${m}`,
+    split: 'O que entra no contexto ao abrir', perSession: 'média por sessão', base: 'Claude Code e suas regras',
+    names: { skill: 'Skills', agent: 'Agentes', mcp: 'MCPs', hook: 'Hooks' }, kinds: { skill: 'skill', agent: 'agente', mcp: 'MCP', hook: 'hook', plugin: 'plugin' },
+    list: 'Carregado e instalado', all: 'Tudo', plugins: 'Plugins', find: 'Buscar pelo nome',
+    show: { all: 'Todos', used: 'Usados', unused: 'Não usados' }, showL: 'Mostrar', sortL: 'Ordenar', sort: { cost: 'Maior gasto', cheap: 'Menor gasto', use: 'Maior gasto de uso', calls: 'Mais chamados' },
+    split2: (o, u) => `abrir ${o} · uso ${u}`, what: 'O que as chamadas fizeram', where: 'Onde foi usado', calls: (n) => `${n} chamada${n === 1 ? '' : 's'}`, moreChats: (n) => `e mais ${n} chats`, noUse: 'Nenhuma chamada neste período e escopo.', loadedIn: (n) => `Carregado em ${n} sess${n === 1 ? 'ão' : 'ões'}.`, failed: 'Não deu para ler: ', useHint: '“Uso” é o que o resultado das chamadas trouxe para o contexto, estimado pela divisão do custo exato de cada chat.',
+    usedIn: (u, n) => `usado em ${u} de ${n} sess${n === 1 ? 'ão' : 'ões'}`, never: 'nunca usado no período', notLoaded: 'instalado, não carregou no período', hookUse: 'roda sempre, uso não medido',
+    auto: (n) => `${n}× pelo modelo`, typed: (n) => `${n} digitado${n === 1 ? '' : 's'}`, perSess: (t) => `${t} tokens/sessão`, off: 'desligado',
+    count: { skill: (n) => `${n} skill${n === 1 ? '' : 's'}`, agent: (n) => `${n} agente${n === 1 ? '' : 's'}`, mcp: (n) => `${n} MCP${n === 1 ? '' : 's'}`, hook: (n) => `${n} hook${n === 1 ? '' : 's'}` },
+    usedItems: (u, n) => `${u} de ${n} usados`, connectors: 'Conectores claude.ai', none2: 'Nada com esse filtro.',
+    hint: (n, m) => `O total de abertura é exato (1ª chamada de cada sessão). A divisão por item é estimada pelo tamanho do texto, 4 caracteres por token. Contam só sessões do Claude Code com a lista do que carregaram: ${n} de ${m} neste período. “Nunca usado” vale para o período e o escopo escolhidos.`,
+    tip: 'Só uma sugestão: para tirar o que não usa, use /plugin ou /mcp no Claude Code. O painel não muda nada.'
+  },
+  sections: 'Seções', settings: 'Ajustes', close: 'Voltar (Esc)', showLess: 'Mostrar menos', saving: 'Salvando…', saved: 'Salvo', saveFailed: 'Não deu para salvar',
   avgDay: (v) => `média ${v}/dia`, orbitHint: 'Arraste o gráfico (ou use as setas) para girar.', orbitReset: 'Voltar ao ângulo padrão', orbitAria: 'Use as setas para girar e Home para voltar.', top: 'Pico', hot: (i, v, p, n) => `<b>#${i} custou ${v} (${p}% do chat)</b> em ${n}.`, lgdH: 'altura = custo', lgdW: 'largura = nº de chamadas', lgdHot: 'mais caro', ctxUpTo: (v) => `contexto até ${v}`,
   setPrice: 'Definir preço', avgChat: 'Média por chat', chatsT: 'Chats', biggest: (v) => `maior: ${v}`, inWs: (n) => `em ${n} workspace${n === 1 ? '' : 's'}`,
   emptyNotSaved: 'Vazia: não foi salva (casaria com toda run).', patternOk: 'Válida e salva.', badNumber: 'Número inválido (use 5,42): não foi salvo.',
@@ -382,7 +417,25 @@ const L = pt ? {
   noPrice: 'no price', estimated: 'estimated', history: 'History', periodsN: (n) => `${n} periods`, last: (n, k) => `Last ${n} ${k}s.`, running: (k) => `The current ${k} is still running.`,
   empty: 'Nothing spent this period.', loading: 'Reading sessions…', failed: 'Could not read sessions: ', noRates: (c) => `No ${c} rates: amounts in USD.`,
   seeDiag: 'Why it cost that: decisions, empty runs, where the money went and ideas to save ›',
-  tabs: { spend: 'Spend', diag: 'Diagnostics' }, sections: 'Sections', settings: 'Settings', close: 'Back (Esc)', showLess: 'Show fewer', saving: 'Saving…', saved: 'Saved', saveFailed: 'Could not save',
+  tabs: { spend: 'Spend', diag: 'Diagnostics', ctx: 'Context' },
+  ctx: {
+    none: 'No Claude Code session in this period.', noData: 'The sessions of this period hold no list of what they loaded (older Claude Code).',
+    open: 'Opening a session', tokens: (t) => `${t} tokens`, openSub: (t) => `${t} from skills, agents, MCPs and hooks`,
+    cost: 'Start-up context', costSub: (n, pct, spent) => `${pct}% of ${spent} in ${n} session${n === 1 ? '' : 's'}, re-read every message`,
+    unused: 'Loaded, never used', unusedSub: (m) => `tokens per session of entries no session called · ${m}`,
+    split: 'What enters the context at start', perSession: 'mean per session', base: 'Claude Code and your rules',
+    names: { skill: 'Skills', agent: 'Agents', mcp: 'MCPs', hook: 'Hooks' }, kinds: { skill: 'skill', agent: 'agent', mcp: 'MCP', hook: 'hook', plugin: 'plugin' },
+    list: 'Loaded and installed', all: 'All', plugins: 'Plugins', find: 'Find by name',
+    show: { all: 'All', used: 'Used', unused: 'Unused' }, showL: 'Show', sortL: 'Sort', sort: { cost: 'Most spent', cheap: 'Least spent', use: 'Most spent on use', calls: 'Most called' },
+    split2: (o, u) => `opening ${o} · use ${u}`, what: 'What the calls did', where: 'Where it was used', calls: (n) => `${n} call${n === 1 ? '' : 's'}`, moreChats: (n) => `and ${n} more chats`, noUse: 'No call in this period and scope.', loadedIn: (n) => `Loaded in ${n} session${n === 1 ? '' : 's'}.`, failed: 'Could not read: ', useHint: '“Use” is what the calls\' results brought into the context, estimated from the split of each chat\'s exact cost.',
+    usedIn: (u, n) => `used in ${u} of ${n} session${n === 1 ? '' : 's'}`, never: 'never used in the period', notLoaded: 'installed, not loaded in the period', hookUse: 'runs every time, use not measured',
+    auto: (n) => `${n}× by the model`, typed: (n) => `${n} typed`, perSess: (t) => `${t} tokens/session`, off: 'disabled',
+    count: { skill: (n) => `${n} skill${n === 1 ? '' : 's'}`, agent: (n) => `${n} agent${n === 1 ? '' : 's'}`, mcp: (n) => `${n} MCP${n === 1 ? '' : 's'}`, hook: (n) => `${n} hook${n === 1 ? '' : 's'}` },
+    usedItems: (u, n) => `${u} of ${n} used`, connectors: 'claude.ai connectors', none2: 'Nothing matches this filter.',
+    hint: (n, m) => `The opening total is exact (each session's first call). The split per entry is estimated from the size of its text, 4 characters per token. Only Claude Code sessions with the list of what they loaded count: ${n} of ${m} in this period. “Never used” holds for the chosen period and scope.`,
+    tip: 'Only a suggestion: to drop what you do not use, run /plugin or /mcp in Claude Code. The panel changes nothing.'
+  },
+  sections: 'Sections', settings: 'Settings', close: 'Back (Esc)', showLess: 'Show fewer', saving: 'Saving…', saved: 'Saved', saveFailed: 'Could not save',
   avgDay: (v) => `avg ${v}/day`, orbitHint: 'Drag the chart (or use the arrow keys) to turn it.', orbitReset: 'Back to the default angle', orbitAria: 'Use the arrow keys to turn it and Home to reset.', top: 'Peak', hot: (i, v, p, n) => `<b>#${i} cost ${v} (${p}% of the chat)</b> over ${n}.`, lgdH: 'height = cost', lgdW: 'width = number of calls', lgdHot: 'dearest', ctxUpTo: (v) => `context up to ${v}`,
   setPrice: 'Set a price', avgChat: 'Per chat', chatsT: 'Chats', biggest: (v) => `largest: ${v}`, inWs: (n) => `in ${n} workspace${n === 1 ? '' : 's'}`,
   emptyNotSaved: 'Empty: not saved (it would match every run).', patternOk: 'Valid and saved.', badNumber: 'Invalid number (use 5.42): not saved.',
@@ -446,7 +499,8 @@ let f = { scope: 'all', kind: 'week', period: null, n: 8 }
 let view = { tab: 'spend', dim: 'bots', order: 'order', back: 'spend' }
 let last = null // Spend data
 let lastDiag = null // Diagnostics data, also what Settings lists
-const current = () => (view.tab === 'spend' ? last : lastDiag)
+let lastCtx = null // Context data
+const current = () => (view.tab === 'spend' ? last : view.tab === 'ctx' ? lastCtx : lastDiag)
 // Data drawn under the filters it was asked with: the other tab's numbers never show under new labels.
 const fits = (d) => !!d && (view.tab === 'settings' || (d.asked === f.kind && (!f.period || d.period === f.period)))
 const scrollMem = {} // tab -> where the reader left it
@@ -736,7 +790,7 @@ function paint() {
   $('openSettings').hidden = st; $('refresh').hidden = st; $('controls').hidden = st
   $('back').textContent = L.tabs[view.back] || L.tabs.spend
   $('tabs').replaceChildren(...Object.entries(L.tabs).map(([t, name]) => {
-    const b = Object.assign(document.createElement('button'), { type: 'button', innerHTML: ic(t === 'spend' ? 'chart-bar' : 'stethoscope') + esc(name) })
+    const b = Object.assign(document.createElement('button'), { type: 'button', innerHTML: ic(t === 'spend' ? 'chart-bar' : t === 'ctx' ? 'stack' : 'stethoscope') + esc(name) })
     if (t === view.tab) b.setAttribute('aria-current', 'page')
     b.onclick = () => pickTab(t)
     return b
@@ -746,6 +800,7 @@ function paint() {
   if (!st) drawControls(d)
   if (view.tab === 'spend') draw(d)
   else if (view.tab === 'diag') drawDiag(d)
+  else if (view.tab === 'ctx') drawCtx(d)
   else drawSettings(d)
 }
 function drawControls(d) {
@@ -754,8 +809,8 @@ function drawControls(d) {
   const at = d.periods.indexOf(d.period)
   $('older').disabled = at < 0 || at >= d.periods.length - 1
   $('newer').disabled = at <= 0
-  $('scope').hidden = view.tab !== 'diag'
-  if (view.tab === 'diag') dropdown($('scope'), [['all', L.allTracked], ['everything', L.everything], ...d.scopes.map((x) => [x.id, x.name])], d.scope, (v) => { f.scope = v; f.period = null; save(); refresh() }, L.scope)
+  $('scope').hidden = view.tab !== 'diag' && view.tab !== 'ctx'
+  if (!$('scope').hidden) dropdown($('scope'), [['all', L.allTracked], ['everything', L.everything], ...d.scopes.map((x) => [x.id, x.name])], d.scope, (v) => { f.scope = v; f.period = null; save(); refresh() }, L.scope)
 }
 /** Switches tab (or opens/closes Settings), each tab back where the reader left it. */
 function pickTab(t) {
@@ -1071,6 +1126,161 @@ function stepList(box, c, r, ks, money) {
 const plainRow = (t, v, sub = '', full) => `<li><div class="plain${full ? ' full' : ''}"><span class="t">${t}</span><span class="v num">${v}</span>${sub ? `<span class="s">${sub}</span>` : ''}</div></li>`
 const listCard = (parent, rows) => { const c = card(parent, 'card'); c.innerHTML = `<ul class="list">${rows.join('')}</ul>`; return c }
 const hint = (parent, text) => parent.insertAdjacentHTML('beforeend', `<p class="note">${text}</p>`)
+// Context: what Claude Code loads in every session, what is installed, and what the sessions used.
+let ctxQuery = ''
+const ctxItems = new Map() // `kind:id|scope|kind|period` -> Promise of where an entry was used
+function drawCtx(d) {
+  const out = $('out'), money = moneyOf(d.currency), C = L.ctx
+  out.replaceChildren()
+  if (!d.claudeSessions) { card(out).innerHTML = `<div class="empty">${C.none}</div>`; return }
+  if (!d.sessions) { card(out).innerHTML = `<div class="empty">${C.noData}</div>`; return }
+  const p = d.parts, mine = p.skill + p.agent + p.mcp + p.hook
+  out.insertAdjacentHTML('beforeend', `<div class="tiles three">${[
+    tile(C.open, C.tokens(compact(d.startupTokens)), C.openSub(compact(mine)), false, 'stack'),
+    tile(C.cost, money(d.startupCost), C.costSub(d.sessions, d.spent > 0 ? Math.round(d.startupCost / d.spent * 100) : 0, money(d.spent)), false, 'coins'),
+    tile(C.unused, compact(d.unusedTokens), C.unusedSub(money(d.unusedCost)), d.unusedTokens > 0, 'warning')
+  ].join('')}</div>`)
+
+  // 1. The opening context, split
+  const segs = [[C.base, Math.max(0, d.startupTokens - mine), 'var(--neu)'], [C.names.agent, p.agent, 'var(--blue)'], [C.names.skill, p.skill, 'var(--blue-3)'], [C.names.mcp, p.mcp, 'var(--blue-soft)'], [C.names.hook, p.hook, 'var(--blue-4)']]
+  const sum = segs.reduce((t, x) => t + x[1], 0) || 1
+  const sp = section(out, C.split, Object.assign(document.createElement('span'), { className: 'note', textContent: C.perSession }), 'stack')
+  card(sp).innerHTML = `<div class="stk" role="img" aria-label="${esc(segs.map((x) => `${x[0]}: ${compact(x[1])}`).join('; '))}">${segs.filter((x) => x[1] > 0).map((x) => `<i style="width:${(x[1] / sum) * 100}%;background:${x[2]}"></i>`).join('')}</div><div class="lg">${segs.map((x) => `<span><em style="background:${x[2]}"></em>${esc(x[0])}<b class="num">${compact(x[1])}</b></span>`).join('')}</div>`
+
+  // 2. Every entry: plugins open to what they bring
+  const ls = section(out, C.list, null, 'tree-structure')
+  const bar = Object.assign(document.createElement('div'), { className: 'ctxbar' })
+  const seg = Object.assign(document.createElement('div'), { className: 'seg' })
+  seg.setAttribute('role', 'group')
+  const input = Object.assign(document.createElement('input'), { type: 'search', className: 'search', placeholder: C.find, value: ctxQuery })
+  input.setAttribute('aria-label', C.find)
+  const showSeg = Object.assign(document.createElement('div'), { className: 'seg' })
+  showSeg.setAttribute('role', 'group')
+  showSeg.setAttribute('aria-label', C.showL)
+  const sortBtn = Object.assign(document.createElement('button'), { type: 'button', className: 'dd' })
+  bar.append(seg, input, showSeg, sortBtn)
+  ls.append(bar)
+  const box = document.createElement('div')
+  ls.append(box)
+  hint(ls, esc(C.hint(d.sessions, d.claudeSessions)) + ' ' + esc(C.tip))
+  const kind = view.ctxKind || 'all'
+  segmented(seg, [['all', C.all], ['plugin', C.plugins], ['mcp', C.names.mcp], ['skill', C.names.skill], ['agent', C.names.agent]], kind, (k) => { view.ctxKind = k; saveView(); render() })
+  const show = view.ctxShow || 'all', sort = view.ctxSort || 'cost'
+  segmented(showSeg, Object.entries(C.show), show, (v) => { view.ctxShow = v; saveView(); render() })
+  dropdown(sortBtn, Object.entries(C.sort), sort, (v) => { view.ctxSort = v; saveView(); render() }, C.sortL)
+  input.oninput = () => { ctxQuery = input.value; fill() }
+  const unused = (r) => r.loaded > 0 && !r.usedIn && r.kind !== 'hook'
+  const sub = (r) => {
+    const bits = []
+    if (r.tokens != null) bits.push(C.perSess(compact(r.tokens)))
+    if (r.kind === 'plugin') bits.push(r.enabled === false ? C.off : C.notLoaded)
+    else if (r.kind === 'hook') bits.push(C.hookUse)
+    else if (!r.loaded) bits.push(r.usedIn ? C.usedIn(r.usedIn, d.sessions) : C.notLoaded)
+    else if (!r.usedIn) bits.push(`<span class="never">${esc(C.never)}</span>`)
+    else bits.push(C.usedIn(r.usedIn, d.sessions), ...(r.auto ? [C.auto(r.auto)] : []), ...(r.direct ? [C.typed(r.direct)] : []))
+    if (r.useCost >= 0.005) bits.push(C.split2(money(r.cost), money(r.useCost)))
+    return bits.join(' · ')
+  }
+  const total = (r) => r.cost + r.useCost
+  // Sort keys for an entry (an item, or a plugin with its items).
+  const key = (e) => (e.r ? { t: total(e.r), u: e.r.useCost, c: e.r.auto + e.r.direct, n: e.r.loaded } : { t: e.cost, u: e.items.reduce((x, r) => x + r.useCost, 0), c: e.items.reduce((x, r) => x + r.auto + r.direct, 0), n: e.items.length })
+  const order = (a, b) => {
+    const x = key(a), y = key(b)
+    if (sort === 'cheap') return (x.t > 0 ? 0 : 1) - (y.t > 0 ? 0 : 1) || x.t - y.t || y.n - x.n
+    if (sort === 'use') return y.u - x.u || y.t - x.t
+    if (sort === 'calls') return y.c - x.c || y.t - x.t
+    return y.t - x.t || y.n - x.n
+  }
+  // An entry the sessions called opens to where and what for, read on demand.
+  const itemEl = (r) => {
+    const title = `${esc(label(r))}<span class="kchip">${esc(C.kinds[r.kind])}</span>`
+    if (!r.usedIn || r.kind === 'hook' || r.kind === 'plugin') return li(item(r))
+    const k = r.kind + ':' + r.id
+    const wrap = document.createElement('li')
+    wrap.append(disclosure('ctx:i:' + k, title, sub(r), total(r) ? money(total(r)) : '–', meter(r.usedIn, d.sessions), (b) => itemDetail(b, k)))
+    return wrap
+  }
+  async function itemDetail(b, k) {
+    b.innerHTML = `<p class="note">${L.loading}</p>`
+    const ask = `${k}|${f.scope}|${f.kind}|${d.period}`
+    if (!ctxItems.has(ask)) ctxItems.set(ask, orca.plugin.request('metrics.contextItem', { scope: f.scope, kind: f.kind, period: d.period, key: k }, { timeoutMs: 120000 }).catch((e) => { ctxItems.delete(ask); return { failed: e?.message ?? String(e) } }))
+    const x = await ctxItems.get(ask)
+    b.replaceChildren()
+    if (x.failed) { b.dataset.retry = '1'; hint(b, esc(C.failed + x.failed)); return }
+    if (!x.chats.length) { hint(b, esc(C.noUse) + ' ' + esc(C.loadedIn(x.loadedIn))); return }
+    if (x.what.length) {
+      b.insertAdjacentHTML('beforeend', `<div class="sub">${esc(C.what)}</div>`)
+      card(b, 'card').innerHTML = `<div class="whatl">${x.what.map(([w, n]) => `<span>${esc(w)}<b class="num">${n}×</b></span>`).join('')}</div>`
+    }
+    b.insertAdjacentHTML('beforeend', `<div class="sub">${esc(C.where)}</div>`)
+    const when = (at) => new Date(at).toLocaleDateString(locale, { day: '2-digit', month: '2-digit' })
+    listCard(b, x.chats.map((c) => plainRow(esc(c.title || '-'), c.cost >= 0.005 ? money(c.cost) : '–', [when(c.at), c.workspace, C.calls(c.auto + c.direct), ...c.what.slice(0, 2).map(([w]) => w)].filter(Boolean).map(esc).join(' · '))))
+    if (x.more) hint(b, esc(C.moreChats(x.more)))
+    hint(b, esc(C.loadedIn(x.loadedIn)) + ' ' + esc(C.useHint))
+  }
+  // Server keys as Claude Code writes them: `claude_ai_Docs` -> Docs, `plugin_kit_browser` -> browser.
+  const label = (r) => (r.kind === 'mcp' ? r.id.replace(/^claude_ai_/, '').replace(/^plugin_[^_]+_/, '').replace(/_/g, ' ') : r.id)
+  const item = (r) => `<li><div class="plain"><span class="t">${esc(label(r))}<span class="kchip">${esc(C.kinds[r.kind])}</span></span><span class="v num">${total(r) ? money(total(r)) : '–'}</span><span class="s">${sub(r)}</span>${r.kind === 'hook' || r.kind === 'plugin' ? '' : meter(r.usedIn, d.sessions)}</div></li>`
+  // A long list opens in pages: the first ones, then all on request.
+  const paged = (parent, key, rows, draw, n = 25) => {
+    const ul = Object.assign(document.createElement('ul'), { className: 'list' })
+    const c = card(parent, 'card')
+    c.append(ul)
+    const put = (m) => {
+      ul.replaceChildren(...rows.slice(0, m).map(draw))
+      c.querySelector('.more')?.remove()
+      if (rows.length > n) {
+        const all = m >= rows.length
+        const more = Object.assign(document.createElement('button'), { type: 'button', className: 'more', textContent: all ? L.showLess : L.showAll(rows.length) })
+        more.onclick = () => { if (all) { shown.delete(key); put(n) } else { shown.add(key); put(rows.length); reveal(ul, n) } }
+        c.append(more)
+      }
+    }
+    put(shown.has(key) ? rows.length : n)
+  }
+  const li = (html) => Object.assign(document.createElement('template'), { innerHTML: html }).content.firstElementChild
+  function fill() {
+    const q = ctxQuery.trim().toLowerCase()
+    const rows = d.rows.filter((r) => (!q || r.id.toLowerCase().includes(q) || r.group.toLowerCase().includes(q)) && (show === 'all' || r.kind === 'plugin' || (show === 'unused' ? unused(r) : r.usedIn > 0)))
+    box.replaceChildren()
+    const grouped = kind === 'all' || kind === 'plugin'
+    let entries
+    if (!grouped) entries = rows.filter((r) => r.kind === kind).map((r) => ({ r }))
+    else {
+      const groups = new Map()
+      const loose = []
+      for (const r of rows) {
+        const g = r.kind === 'plugin' ? r.id : r.group
+        if (!g) { if (kind === 'all') loose.push({ r }); continue }
+        const e = groups.get(g) ?? { g, items: [], plugin: null, cost: 0 }
+        groups.set(g, e)
+        if (r.kind === 'plugin') e.plugin = r
+        else { e.items.push(r); e.cost += total(r) }
+      }
+      const gs = [...groups.values()].filter((e) => e.items.length || show === 'all')
+      entries = [...gs, ...loose]
+    }
+    entries.sort(order)
+    if (!entries.length) { card(box).innerHTML = `<div class="empty">${C.none2}</div>`; return }
+    const max = Math.max(...entries.map((e) => key(e).t), 0)
+    paged(box, `ctx:${kind}:${show}`, entries, (e) => {
+      if (e.r) return itemEl(e.r)
+      const by = {}
+      for (const r of e.items) by[r.kind] = (by[r.kind] ?? 0) + 1
+      const tokens = e.items.reduce((t, r) => t + (r.tokens ?? 0), 0)
+      const used = e.items.filter((r) => r.usedIn).length
+      const bits = [Object.entries(by).map(([k, n]) => C.count[k](n)).join(' · '), ...(tokens ? [C.perSess(compact(tokens))] : []), ...(e.items.length ? [C.usedItems(used, e.items.length)] : []), ...(e.plugin?.enabled === false ? [C.off] : [])]
+      const title = e.g === 'claude.ai' ? esc(C.connectors) : `${esc(e.g)}<span class="kchip">${esc(C.kinds.plugin)}</span>`
+      const wrap = document.createElement('li')
+      wrap.append(disclosure('ctx:g:' + e.g, title, bits.filter(Boolean).join(' · '), e.cost ? money(e.cost) : '–', meter(e.cost, max, true), (b) => {
+        if (e.items.length) paged(b, 'ctx:g:' + e.g, e.items.map((r) => ({ r })).sort(order).map((x) => x.r), itemEl)
+        else hint(b, esc(e.plugin?.enabled === false ? C.off : C.notLoaded))
+      }))
+      return wrap
+    })
+  }
+  fill()
+}
 const dur = (ms) => { const m = Math.round(ms / 60000); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` }
 
 function drawDiag(d) {
@@ -1316,7 +1526,7 @@ let seq = 0
 const onScreen = {} // per tab: the filters its drawn data was asked with
 async function refresh(fresh = false) {
   if (fresh && busy) return
-  const mine = ++seq, tab = view.tab, asked = f.kind, slot = tab === 'spend' ? 'spend' : 'diag'
+  const mine = ++seq, tab = view.tab, asked = f.kind, slot = tab === 'spend' || tab === 'ctx' ? tab : 'diag'
   // Another week/month (or no data yet): say it is loading. Another period of the same kind: dim what is there.
   if (!current() || (tab !== 'settings' && current().asked !== f.kind)) render()
   else if (!fresh) $('out').classList.add('stale')
@@ -1326,13 +1536,16 @@ async function refresh(fresh = false) {
   try {
     const d = tab === 'spend'
       ? await orca.plugin.request('metrics.charts', { kind: f.kind, period: f.period, n: f.n, scope: 'everything', fresh }, { timeoutMs: 120000 })
+      : tab === 'ctx'
+      ? await orca.plugin.request('metrics.context', { scope: f.scope, kind: f.kind, period: f.period, fresh }, { timeoutMs: 120000 })
       : await orca.plugin.request('metrics.diagnostics', { scope: f.scope, kind: f.kind, period: f.period, locale: pt ? 'pt-BR' : 'en', fresh }, { timeoutMs: 120000 })
     const s = (await orca.storage.get('settings').catch(() => null)) || {}
-    if (fresh) { for (const id of got.keys()) stale.add(id); prompts.clear(); agents.clear() }
+    if (fresh) { for (const id of got.keys()) stale.add(id); prompts.clear(); agents.clear(); ctxItems.clear() }
     // A newer request (another period or week/month) went out meanwhile: its answer wins. The worker
     // now holds the re-read sessions, so a stale fresh load just asks again for what is on screen.
     if (mine !== seq) { if (fresh) refresh(); return }
     if (tab === 'spend') last = { ...d, wanted: s.currency, asked }
+    else if (tab === 'ctx') { lastCtx = { ...d, asked }; f.scope = d.scope }
     else { lastDiag = { ...d, asked }; f.scope = d.scope }
     f.period = d.period
     onScreen[slot] = { ...f }
@@ -1367,7 +1580,7 @@ $('older').onclick = () => step(1)
 $('newer').onclick = () => step(-1)
 $('refresh').onclick = () => { if (!busy) refresh(true) }
 $('openSettings').onclick = () => { pickTab('settings'); $('close').focus() }
-const closeSettings = () => { pickTab(view.back === 'diag' ? 'diag' : 'spend'); $('openSettings').focus({ preventScroll: true }) }
+const closeSettings = () => { pickTab(view.back === 'diag' || view.back === 'ctx' ? view.back : 'spend'); $('openSettings').focus({ preventScroll: true }) }
 $('close').onclick = closeSettings
 $('crumb').onclick = (e) => { if (e.target.id === 'back') closeSettings() }
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && view.tab === 'settings' && !e.defaultPrevented) closeSettings() })

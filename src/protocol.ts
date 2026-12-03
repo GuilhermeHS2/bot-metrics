@@ -3,7 +3,7 @@ import type { Step } from './attrib'
 import type { PromptCost } from './run'
 import type { Rates } from './currency'
 import type { DayBreakdown, MetricsData } from './types'
-import type { Charts, ChartsQuery, Diagnostics, DiagnosticsQuery } from './worker'
+import type { Charts, ChartsQuery, Context, ContextItem, ContextQuery, Diagnostics, DiagnosticsQuery } from './worker'
 export {}
 
 declare module 'orca' {
@@ -16,6 +16,10 @@ declare module 'orca' {
     'metrics.charts': { input: ChartsQuery; output: Charts }
     /** Why a scope and period cost what they did, in the saved currency, plus what the settings list. */
     'metrics.diagnostics': { input: DiagnosticsQuery; output: Diagnostics }
+    /** What Claude Code sessions loaded at start and used, next to what is installed, for one scope and period. */
+    'metrics.context': { input: ContextQuery; output: Context }
+    /** One Context entry (`kind:id`): the chats that called it, what its calls cost there and what they did. */
+    'metrics.contextItem': { input: ContextQuery & { key: string }; output: ContextItem }
     /** Daily USD rates for a currency (Frankfurter), cached; stale when the network failed. */
     'metrics.rates': { input: { currency: string; from: number; to: number }; output: { rates: Rates; stale: boolean; error: string | null } }
     /** One Claude chat split by prompt, each with what answering it cost in USD. Null when its transcript is gone. */

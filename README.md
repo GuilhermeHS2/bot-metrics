@@ -9,6 +9,7 @@ An [Orca](https://github.com/stablyai/orca) sidebar panel that shows what your b
 - **Where the money goes**: each Claude Code run's exact cost split over what its context held (start-up context, shell output per command, files read, subagents, ...).
 - **Optimize**: savings ideas ranked by money, with steps, and **Did it work?** to compare cost per run before and after each change you note.
 - **Replay** one Claude Code run call by call.
+- **Context**: what Claude Code loads in every session (skills, agents, MCP servers, hook text), what it costs to open a session, which entries the sessions used or never called, and what is installed: plugins open to what they bring.
 - Amounts in **any currency**, each run at its own day's exchange rate.
 - English, or Portuguese when Orca runs in Portuguese.
 
@@ -87,6 +88,10 @@ Ideas such as *keep the cache warm between runs* (the first call of a run rewrit
 
 Pick a Claude Code run: one row per model call with its context size, cost and the largest blocks it added; compactions are marked.
 
+## Context tab
+
+What every Claude Code session loads before you type, read from the listing records Claude Code writes to its transcript: the exact size of the first call, split by skill, agent, MCP server and hook text (an estimate by text size, 4 characters per token), with its share of the start-up cost. Per entry: in how many sessions it was loaded and called, calls by the model apart from slash commands you typed. **Show** all, used or unused entries and **sort** by most or least spent, most spent on use or most called. Each entry shows what opening costs (its share of the start-up context) apart from what its calls cost (what their results brought into the context, from each chat's split). Click an entry the sessions called to see what the calls did (MCP tools, agent tasks, skill arguments) and in which chats, dearest first. Installed entries are read by name from `~/.claude`, `~/.claude.json` and the projects' `.claude` and `.mcp.json`; an entry not found there is shown without a claim, because Claude.ai, Orca and managed settings add their own. Sessions from Claude Code versions without these records show as no data, never as unused. Facts only: it changes nothing.
+
 ## Settings tab
 
 - **What to track**: defaults to your Orca bots (`~/.orca/bots/*`); with no bots, every workspace. Check any workspace you want.
@@ -107,7 +112,7 @@ The store images in `store/` come from demo data (`demo/` and the sessions in `s
 
 ## Credits
 
-The context attribution, the transcript reading and the savings idea rules are adapted from [ngoclinh93qt/orca-bot-metrics](https://github.com/ngoclinh93qt/orca-bot-metrics) (MIT), which goes deeper on tokens; this plugin prices them in money and adds decisions, weekly and monthly reports and currencies.
+The context attribution, the transcript reading and the savings idea rules are adapted from [ngoclinh93qt/orca-bot-metrics](https://github.com/ngoclinh93qt/orca-bot-metrics) (MIT), which goes deeper on tokens; this plugin prices them in money and adds decisions, weekly and monthly reports and currencies. The Context tab follows the idea of [brodesigns/orca-skill-usage](https://github.com/brodesigns/orca-skill-usage) (MIT), reading sizes from the transcripts instead of the disk.
 
 ## License
 
