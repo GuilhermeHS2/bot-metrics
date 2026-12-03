@@ -36,6 +36,8 @@ def background(w, h, theme):
 
 def panel(name, height):
     shot = Image.open(SHOTS / f"{name}.png").convert("RGB")
+    # orca plugin shot keeps Chromium's 15 px light scrollbar on the right edge
+    shot = shot.crop((0, 0, shot.width - 15, shot.height))
     scale = height / shot.height
     shot = shot.resize((round(shot.width * scale), height), Image.LANCZOS)
     mask = Image.new("L", shot.size, 0)
